@@ -494,6 +494,7 @@ def main():
     # verbatim while recognizing the new owner-only policy command here.
     if args.command=='start' and args.agent_args[:1] and args.agent_args[0] in {'policy','report','session','controls','output','checkpoint','tools'}:args.command=args.agent_args.pop(0)
     if args.agent_args and args.command not in {'start','doctor','explain','reconcile','configure','prepare','billing','policy','credentials','team','extensions','protect','upgrade','report','session','controls','output','checkpoint','tools'} and not (args.command in {'status','usage','help'} and args.agent_args==['--json']): parser.error("This maintenance command does not accept these arguments")
+    repairing_witness=args.command=='reconcile' and args.agent_args==['--repair-witness','--reviewed']
     json_args = json_delegate_args(args.command,args.agent_args)
     as_json = json_args!=args.agent_args or (
         args.command in {'status','usage','help','credentials'} and args.agent_args==['--json'] or
@@ -503,7 +504,7 @@ def main():
         args.command=='protect' and args.agent_args==['list','--json'])
     args.agent_args = json_args
     try:
-        if (ROOT/'policy-pending.json').exists() and args.command not in {'policy','status','usage','doctor','explain','stop','pause','help'}:raise Denied('Repeat the original reviewed policy apply before changing this installation.',code='policy_change_pending')
+        if (ROOT/'policy-pending.json').exists() and not repairing_witness and args.command not in {'policy','status','usage','doctor','explain','stop','pause','help'}:raise Denied('Repeat the original reviewed policy apply before changing this installation.',code='policy_change_pending')
         if (ROOT/'upgrade-pending.json').exists() and args.command not in {'upgrade','status','usage','doctor','explain','stop','pause','help'}:
             raise Denied('Complete codex-api upgrade recover before changing this installation.',code='upgrade_recovery_required')
         if args.command in {'status','usage'}: status(as_json=args.agent_args==['--json'],usage_only=args.command=='usage')
