@@ -233,7 +233,8 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
             else: from_receipt(profile)
             policy_present = True
         except PolicyError: pass
-    policy_pending = installed and any(_kind(home/name)!='missing' for name in ('policy-pending.json','policy-render-pending.json'))
+    policy_pending = installed and _kind(home/'policy-pending.json')!='missing'
+    render_pending = _kind(home/'policy-render-pending.json') if installed else 'missing'
     prepared = bool(readiness and all(readiness.get(flag) is True for flag in READINESS))
     target = {'home':str(home), 'launcher':str(launcher), 'installed':installed,
               'upgrade_pending':pending!='missing', 'config_present':config is not None,
@@ -279,6 +280,15 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              docs,reason='upgrade_review_required')
     elif policy_pending:
         step('recover_policy','Recover interrupted policy change','Preserve the draft and journal. Complete the original reviewed policy operation before continuing.',POLICY,reason='policy_change_pending')
+    elif render_pending!='missing':
+        if render_pending=='file':
+            step('recover_policy_render','Finish rendering the saved policy',
+                 'With the environment stopped, run prepare to resume rendering. Preserve the journal and account binding; do not configure again.',
+                 PREPARE,args=(cli,'prepare'))
+        else:
+            step('recover_policy_render','Review the interrupted policy rendering',
+                 'The rendering journal is unsafe. Preserve it and inspect locally; do not configure again.',
+                 PREPARE,reason='gateway_state_unavailable')
     elif personal and (not policy_present or billing is None):
         step('review_account','Review the saved account and policy','The existing account binding lacks valid policy or billing metadata. Preserve it; do not configure again or reset usage.',BILLING,reason='gateway_state_unavailable')
     elif profiles and mode and selected!=mode:

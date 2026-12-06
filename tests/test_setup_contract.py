@@ -696,6 +696,26 @@ class SetupContractTests(unittest.TestCase):
                 self.assertIsNone(result['next_action']['command'])
         self.assertTrue(self.contract('next','--workspace',str(self.project))['resumable'])
 
+    def test_interrupted_first_account_render_recommends_prepare_not_rebinding(self):
+        self.install()
+        (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
+        args=['--organization','org-FAKE1','--project','proj_FAKE1','--exclusive-organization',
+              '--baseline-a','5','--baseline-b','8','--allow-api-charges']
+        with patch('extensions._invalidate',side_effect=OSError('synthetic interruption')):
+            with self.assertRaisesRegex(OSError,'synthetic interruption'):
+                configure(self.home,args)
+        journal=self.home/'policy-render-pending.json'
+        self.assertTrue(journal.is_file())
+        with self.assertRaisesRegex(Denied,'Account configuration already exists'):
+            configure(self.home,args)
+        result=self.contract('next')
+        self.assertEqual(result['next_action']['step_id'],'recover_policy_render')
+        self.assertEqual(result['next_action']['command'],shlex.join([str(self.home/'bin/codex-api'),'prepare']))
+        from configuration import refresh_guest
+        refresh_guest(self.home)
+        self.assertFalse(journal.exists())
+        self.assertEqual(self.contract('next')['next_action']['step_id'],'prepare_sandbox')
+
     def test_configured_installation_requires_its_own_launcher(self):
         self.install()
         (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
