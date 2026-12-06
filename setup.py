@@ -21,7 +21,7 @@ SOURCE = Path(__file__).resolve().parent
 if __name__=='__main__':sys.dont_write_bytecode=True
 sys.path.insert(0, str(SOURCE/'app'))
 from guard import Denied, Ledger, atomic_json
-from onboarding import SETUP_MODES, evaluate_setup_contract, format_setup_next, format_setup_plan, launcher_text
+from onboarding import SETUP_MODES, evaluate_setup_contract, format_setup_next, format_setup_plan, launcher_matches, launcher_text
 from workspace_policy import check_workspace, managed_requirements
 
 VERSION = '0.5.0'
@@ -147,7 +147,7 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
         if manifest.get('layout_version')==INSTALL_LAYOUT_VERSION:
             from releases import validate_layout
             validate_layout(root)
-        if launcher.is_symlink() or not launcher.is_file() or launcher.read_text()!=launcher_text(root):
+        if not launcher_matches(root,launcher):
             raise ValueError('The launcher differs or is missing. It was not overwritten.')
         return {'installed':True,'resumed':True,'root':str(root),'workspace':str(workspace),'provider_requests':0}
     if launcher.exists() or launcher.is_symlink():

@@ -91,30 +91,45 @@ def _setup_json(record):
     return record
 
 
-def launcher_text(root):
-    code='import sys;from pathlib import Path;sys.path.insert(0,str(Path('+repr(str(root/'app'))+').resolve(strict=True)));from controller import main;sys.exit(main())'
-    prefix='exec '+shlex.quote(str(Path(sys.executable).resolve()))+' -I -c '+shlex.quote(code)
+def launcher_text(root, *, interpreter=None, commands='policy|team|extensions|protect|upgrade|', resolve_app=True):
+    app = repr(str(root/'app'))
+    code = ('import sys;from pathlib import Path;sys.path.insert(0,str(Path('+app+').resolve(strict=True)));'
+            if resolve_app else 'import sys;sys.path.insert(0,'+app+');')
+    code += 'from controller import main;sys.exit(main())'
+    prefix='exec '+shlex.quote(interpreter or str(Path(sys.executable).resolve()))+' -I -c '+shlex.quote(code)
     return ('#!/bin/sh\n# codex-api-harness launcher; subscription Codex is never invoked.\n'
             'case "${1-}" in\n'
             "  '') set -- start ;;\n"
-            '  start|status|usage|doctor|explain|reconcile|stop|pause|login|prepare|reset|retire|configure|credentials|billing|policy|team|extensions|protect|upgrade|help) ;;\n'
+            '  start|status|usage|doctor|explain|reconcile|stop|pause|login|prepare|reset|retire|configure|credentials|billing|'+commands+'help) ;;\n'
             '  -h|--help) set -- help ;;\n'
             '  *) set -- start "$@" ;;\n'
             'esac\n'+prefix+' "$@"\n')
 
 
-def _launcher_matches(home, launcher):
+def launcher_matches(home, launcher):
     if launcher.name in {'openai-key.env','openai-key.next.env','search-keys.env','gateway.token'}: return False
     try:
-        expected = launcher_text(home.resolve()).encode()
+        limit = 16 * 1024
         def candidate(info):
             return (stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_mode&0o100
-                    and info.st_size==len(expected))
+                    and 0<info.st_size<=limit)
         if not candidate(launcher.lstat()): return False
         fd = os.open(launcher,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd,'rb') as source:
-            return candidate(os.fstat(fd)) and source.read(len(expected)+1)==expected
-    except (OSError,RuntimeError): return False
+            if not candidate(os.fstat(fd)): return False
+            wrapper = source.read(limit+1)
+        if len(wrapper)>limit: return False
+        _, boundary, invocation = wrapper.decode().partition('\nesac\n')
+        if not boundary: return False
+        invocation = shlex.split(invocation)
+        if len(invocation)!=6 or invocation[0]!='exec': return False
+        interpreter = invocation[1]
+        if not Path(interpreter).is_absolute() or not Path(interpreter).is_file() or not os.access(interpreter,os.X_OK):
+            return False
+        root = home.resolve()
+        return any(wrapper==launcher_text(root,interpreter=interpreter,**form).encode() for form in (
+            {}, {'commands':'team|extensions|protect|upgrade|'}, {'commands':'','resolve_app':False}))
+    except (OSError,RuntimeError,ValueError): return False
 
 
 def _private_setup_directory(path):
@@ -189,7 +204,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
     installed = bool(manifest and manifest.get('version')==1 and isinstance(manifest.get('files'),dict))
     pending = _kind(home/'upgrade-pending.json') if home_kind=='directory' else 'missing'
     launcher_kind = _kind(launcher)
-    collision = launcher_kind!='missing' and (not installed or launcher_kind!='file' or not _launcher_matches(home,launcher))
+    collision = launcher_kind!='missing' and (not installed or launcher_kind!='file' or not launcher_matches(home,launcher))
     key_path = home/'openai-key.env'
     key_kind = _kind(key_path) if home_kind=='directory' else 'missing'
     profile = config.get('openai') if config else None

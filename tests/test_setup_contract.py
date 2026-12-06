@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 import tarfile
 import tempfile
@@ -652,6 +653,14 @@ class SetupContractTests(unittest.TestCase):
                                  '--baseline-a','5','--baseline-b','8','--allow-api-charges'])
         atomic_json(self.home/'readiness.json',dict.fromkeys(READINESS,True))
         self.assertEqual(self.contract('next')['phase'],'ready')
+        other_python = self.root/'Other Python'
+        other_python.symlink_to(sys.executable)
+        current = setup.launcher_text(self.home)
+        other_wrapper = current.replace(shlex.quote(str(Path(sys.executable).resolve())),shlex.quote(str(other_python)),1)
+        for wrapper in (other_wrapper,other_wrapper.replace('|billing|policy|team','|billing|team',1)):
+            self.launcher.write_text(wrapper)
+            self.assertEqual(self.contract('next')['phase'],'ready')
+            self.assertTrue(self.install()['resumed'])
         wrong_wrapper = setup.launcher_text(self.home.with_name('wrongxx'))
         self.launcher.write_text(wrong_wrapper)
         conflict = self.contract('next')
