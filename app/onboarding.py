@@ -87,6 +87,32 @@ def _setup_json(record):
     return record
 
 
+def launcher_text(root):
+    code='import sys;from pathlib import Path;sys.path.insert(0,str(Path('+repr(str(root/'app'))+').resolve(strict=True)));from controller import main;sys.exit(main())'
+    prefix='exec '+shlex.quote(str(Path(sys.executable).resolve()))+' -I -c '+shlex.quote(code)
+    return ('#!/bin/sh\n# codex-api-harness launcher; subscription Codex is never invoked.\n'
+            'case "${1-}" in\n'
+            "  '') set -- start ;;\n"
+            '  start|status|usage|doctor|explain|reconcile|stop|pause|login|prepare|reset|retire|configure|credentials|billing|policy|team|extensions|protect|upgrade|help) ;;\n'
+            '  -h|--help) set -- help ;;\n'
+            '  *) set -- start "$@" ;;\n'
+            'esac\n'+prefix+' "$@"\n')
+
+
+def _launcher_matches(home, launcher):
+    if launcher.name in {'openai-key.env','openai-key.next.env','search-keys.env','gateway.token'}: return False
+    try:
+        expected = launcher_text(home.resolve()).encode()
+        def candidate(info):
+            return (stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_mode&0o100
+                    and info.st_size==len(expected))
+        if not candidate(launcher.lstat()): return False
+        fd = os.open(launcher,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as source:
+            return candidate(os.fstat(fd)) and source.read(len(expected)+1)==expected
+    except (OSError,RuntimeError): return False
+
+
 def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=None):
     home, launcher = (Path(path).expanduser().absolute() for path in (home,launcher))
     host = host_context or {}
@@ -105,7 +131,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
     installed = bool(manifest and manifest.get('version')==1 and isinstance(manifest.get('files'),dict))
     pending = _kind(home/'upgrade-pending.json') if home_kind=='directory' else 'missing'
     launcher_kind = _kind(launcher)
-    collision = launcher_kind!='missing' and (not installed or launcher_kind!='file')
+    collision = launcher_kind!='missing' and (not installed or launcher_kind!='file' or not _launcher_matches(home,launcher))
     key_path = home/'openai-key.env'
     key_kind = _kind(key_path) if home_kind=='directory' else 'missing'
     profile = config.get('openai') if config else None
@@ -162,6 +188,10 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         step('review_mode','Review existing setup mode','The requested mode conflicts with this installation. Use its existing mode or choose a separate installation.',MODE,reason='local_policy_rejected')
     elif host.get('supported') is False:
         step('check_host','Use a supported host','Run setup on macOS Apple Silicon with Python 3.11.8 or newer. Nothing was installed.', 'SETUP.md#1-inspect-before-asking',reason='local_policy_rejected')
+    elif installed and (collision or launcher_kind=='missing'):
+        step('review_launcher','Review the installation launcher',
+             'The selected launcher is missing or does not match this installation. Select the original launcher or review recovery locally; do not overwrite an existing command.',
+             PROJECT,reason='integrity_failed')
     elif collision:
         step('choose_launcher','Choose a different launcher','The selected launcher is occupied or unsafe. Leave it unchanged and select an unused path with --launcher.',PROJECT,reason='local_policy_rejected')
 

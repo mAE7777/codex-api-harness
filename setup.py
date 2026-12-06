@@ -21,7 +21,7 @@ SOURCE = Path(__file__).resolve().parent
 if __name__=='__main__':sys.dont_write_bytecode=True
 sys.path.insert(0, str(SOURCE/'app'))
 from guard import Denied, Ledger, atomic_json
-from onboarding import SETUP_MODES, evaluate_setup_contract, format_setup_next, format_setup_plan
+from onboarding import SETUP_MODES, evaluate_setup_contract, format_setup_next, format_setup_plan, launcher_text
 from workspace_policy import check_workspace, managed_requirements
 
 VERSION = '0.5.0'
@@ -99,18 +99,6 @@ def validate_locations(root, workspace, launcher):
     if SOURCE.is_relative_to(workspace) or workspace==SOURCE:
         raise ValueError('Keep this source checkout outside the shared workspace.')
     check_workspace(workspace) if workspace.exists() else None
-
-
-def launcher_text(root):
-    code='import sys;from pathlib import Path;sys.path.insert(0,str(Path('+repr(str(root/'app'))+').resolve(strict=True)));from controller import main;sys.exit(main())'
-    prefix='exec '+shlex.quote(str(Path(sys.executable).resolve()))+' -I -c '+shlex.quote(code)
-    return ('#!/bin/sh\n# codex-api-harness launcher; subscription Codex is never invoked.\n'
-            'case "${1-}" in\n'
-            "  '') set -- start ;;\n"
-            '  start|status|usage|doctor|explain|reconcile|stop|pause|login|prepare|reset|retire|configure|credentials|billing|policy|team|extensions|protect|upgrade|help) ;;\n'
-            '  -h|--help) set -- help ;;\n'
-            '  *) set -- start "$@" ;;\n'
-            'esac\n'+prefix+' "$@"\n')
 
 
 def bootstrap_sbx(stage):

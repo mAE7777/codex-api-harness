@@ -596,6 +596,26 @@ class SetupContractTests(unittest.TestCase):
         conflict = self.contract('next','--mode','team_member')
         self.assertEqual((conflict['phase'],conflict['mode'],conflict['next_action']['step_id']),('blocked','personal','review_mode'))
 
+    def test_configured_installation_requires_its_own_launcher(self):
+        self.install()
+        (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            configure(self.home,['--organization','org-FAKE1','--project','proj_FAKE1','--exclusive-organization',
+                                 '--baseline-a','5','--baseline-b','8','--allow-api-charges'])
+        atomic_json(self.home/'readiness.json',dict.fromkeys(READINESS,True))
+        self.assertEqual(self.contract('next')['phase'],'ready')
+        wrong_wrapper = setup.launcher_text(self.home.with_name('wrongxx'))
+        self.launcher.write_text(wrong_wrapper)
+        conflict = self.contract('next')
+        self.assertEqual((conflict['phase'],conflict['next_action']['step_id']),('blocked','review_launcher'))
+        self.assertTrue(conflict['target']['launcher_conflict'])
+        self.assertEqual(self.launcher.read_text(),wrong_wrapper)
+        self.launcher.unlink()
+        missing = self.contract('next')
+        self.assertEqual((missing['phase'],missing['next_action']['step_id']),('blocked','review_launcher'))
+        self.assertFalse(missing['target']['launcher_conflict'])
+        self.assertFalse(self.launcher.exists())
+
     def test_personal_setup_stays_blocked_without_confirmed_organization_exclusivity(self):
         self.install()
         (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
