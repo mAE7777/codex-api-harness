@@ -64,7 +64,7 @@ class LedgerProperties(unittest.TestCase):
                 ledger.pause(False)
                 gate = threading.Barrier(len(amounts), timeout=5)
 
-                def attempt(amount):
+                def attempt(amount, *, gate=gate, ledger=ledger, ceiling=ceiling):
                     gate.wait()
                     try:
                         return ledger.reserve_daily("B", ceiling, amount, PAYLOAD), amount
