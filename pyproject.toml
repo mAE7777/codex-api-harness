@@ -36,5 +36,3 @@ ignore = ["F401", "F841", "B904", "B905"]
 "kit/tool-client.py" = ["B023"]
 "tests/test_rollover.py" = ["B023"]
 "tests/test_activity_controls.py" = ["B017"]
-# Existing duplicate diagnostic key; fixing the rendered explanation is out of scope.
-"app/diagnostics.py" = ["F601"]
