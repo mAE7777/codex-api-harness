@@ -1,5 +1,6 @@
 """Real gateway paths with fake providers; no account calls or extra services."""
 import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -252,6 +253,25 @@ class CheckpointTests(unittest.TestCase):
         self.file=self.workspace/'app.py';self.file.write_text('original\n')
     def tearDown(self):self.temp.cleanup()
 
+    def test_preview_command_never_creates_missing_state_and_respects_session_lock(self):
+        import checkpoints as c
+        item=c.create(self.root,self.workspace,['app.py'])
+        args=['preview',item['id']]
+        lock=self.root/'session.lock'
+        with self.assertRaises(Denied):c.command(self.root,self.workspace,args)
+        self.assertFalse(lock.exists())
+        with lock.open('xb') as lease:
+            fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaisesRegex(Denied,'running session'):c.command(self.root,self.workspace,args)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            view=c.command(self.root,self.workspace,args)
+        self.assertEqual(json.loads(out.getvalue()),view)
+        storage=self.root/'checkpoints'
+        (storage/(item['id']+'.json')).unlink();storage.rmdir()
+        with self.assertRaises(FileNotFoundError):c.command(self.root,self.workspace,args)
+        self.assertFalse(storage.exists())
+        self.assertEqual(self.file.read_text(),'original\n')
+
     def test_preview_conflict_restore_and_original_git_are_preserved(self):
         import checkpoints as c
         (self.workspace/'.git').mkdir();(self.workspace/'.git/config').write_text('untouched')
@@ -374,6 +394,37 @@ class SharedActivityTests(unittest.TestCase):
         self.assertEqual(len(value['recent_requests']),1);self.assertEqual(value['daily_pools']['B']['confirmed_tokens'],9)
         self.assertEqual(value['daily_pools']['B']['current_holds'],0)
         self.assertEqual(self.team.ledger.db.execute('SELECT COUNT(*) FROM runtime_requests').fetchone()[0],2)
+
+    def test_member_report_payload_and_human_usage_reach_the_guest(self):
+        spec=importlib.util.spec_from_file_location('report_guest',Path(__file__).parents[1]/'kit/quota-client.py')
+        guest=importlib.util.module_from_spec(spec);spec.loader.exec_module(guest)
+        self.enable_fake('alice');self.call('alice')
+        value=snapshot(self.root,self.team.policy,namespace='member:alice',now=self.now,quota=self.team.quota('alice'))
+        self.assertEqual(set(value),{
+            'version','observed_at','period','reset_at','ledger_sequence','paused','daily_pools',
+            'recent_requests','runs','metadata_available','currency','provider_requests','content_logged',
+            'shared','controls','spending_budgets','pricing_valid_until','signals',
+        },'Review the guest JSON and human output together when the member report shape changes.')
+
+        class Report(io.BytesIO):
+            def open(self,request,*,timeout):
+                if request.full_url!='http://host.docker.internal:49187/v1/report':raise AssertionError(request.full_url)
+                return self
+
+        def call_guest(*args):
+            payload=Report(json.dumps(value).encode())
+            with (patch.dict(guest.os.environ,{'CODEX_GATEWAY_TOKEN':'fixture-token'}),
+                  patch.object(guest.urllib.request,'build_opener',return_value=payload),
+                  contextlib.redirect_stdout(io.StringIO()) as out):
+                self.assertEqual(guest.main(['report',*args]),0)
+            return out.getvalue()
+
+        self.assertEqual(json.loads(call_guest('--json')),value)
+        human=call_guest()
+        row=value['recent_requests'][0]
+        for fragment in ('Request report',value['period'],row['id'],row['phase'],row['model'],
+                         'Input: 5','output: 4',row['next_step']):
+            self.assertIn(fragment,human)
 
     def test_global_cost_budget_covers_multiple_projects(self):
         from runtime_controls import defaults

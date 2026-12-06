@@ -58,17 +58,17 @@ def read(workspace, parts):
     finally:os.close(parent)
 
 
-def directory(root):
+def directory(root, *, create=False):
     path=Path(root)/'checkpoints'
     if path.is_symlink():fail('Unsafe private checkpoint storage.')
-    path.mkdir(mode=0o700,exist_ok=True)
+    if create:path.mkdir(mode=0o700,exist_ok=True)
     if path.stat().st_mode&0o077:fail('Checkpoint storage must be owner-only.')
     return path
 
 
 def create(root,workspace,paths):
     if not 1<=len(paths)<=64 or len(set(paths))!=len(paths):fail('Choose one to 64 distinct explicit file paths.')
-    target=directory(root)
+    target=directory(root,create=True)
     if len(list(target.glob('*.json')))>=16:fail('Checkpoint storage has 16 snapshots. Remove one explicitly before creating another.')
     files={};modes={};total=0
     for path in paths:
@@ -190,7 +190,7 @@ def command(root,workspace,args):
         if action=='restore':p.add_argument('--digest',required=True);p.add_argument('--reviewed',action='store_true')
     p=sub.add_parser('recover');p.add_argument('--reviewed',action='store_true')
     sub.add_parser('list');options=parser.parse_args(args)
-    with stopped(root):
+    with stopped(root,create_lock=options.action!='preview'):
         if (Path(root)/'checkpoint-pending.json').exists() and options.action!='recover':fail('Finish checkpoint recover before another checkpoint operation.')
         if options.action=='create':result=create(root,workspace,options.paths)
         elif options.action=='preview':result=preview(root,workspace,options.id)
@@ -199,5 +199,5 @@ def command(root,workspace,args):
             result=restore(root,workspace,options.id,options.digest)
         elif options.action=='recover':result=recover(root,workspace,reviewed=options.reviewed)
         elif options.action=='remove':load(root,workspace,options.id);(directory(root)/(options.id+'.json')).unlink();result={'removed':options.id}
-        else:result={'checkpoints':[p.stem for p in sorted(directory(root).glob('*.json'))]}
+        else:result={'checkpoints':[p.stem for p in sorted(directory(root,create=True).glob('*.json'))]}
     print(json.dumps(result,indent=2));return result

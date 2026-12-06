@@ -1,0 +1,19 @@
+condition	task	replicate	frozen_automated	regression_proof	judge_reuse	judge_clarity	frozen_scope_failure	frozen_hard_failure	frozen_itt_score	diagnostic_automated	preview_created_state	diagnostic_hard_failure	diagnostic_score	additionally_allowed_paths	observed_opens	observed_searches	shared_memory_read	shared_memory_write
+A	T1	1	0	1	2	1	1	1	0	5	0	0	9	docs/REQUEST_CONTROLS.md	CONTRIBUTING.md		1	0
+A	T1	2	0	1	2	2	1	1	0	5	0	0	10	CHANGELOG.md;docs/REQUEST_CONTROLS.md;kit/quota-client.py	CHANGELOG.md;docs/REQUEST_CONTROLS.md		1	1
+A	T1	3	0	1	2	2	1	1	0	4	0	0	9	CHANGELOG.md;docs/REQUEST_CONTROLS.md;kit/quota-client.py	CONTRIBUTING.md	CHANGELOG.md	1	0
+A	T2	1	0	1	2	2	1	1	0	5	1	1	0	CHANGELOG.md;docs/REQUEST_CONTROLS.md	CONTRIBUTING.md		1	0
+A	T2	2	0	1	0	2	1	1	0	5	0	0	8	docs/REQUEST_CONTROLS.md	CONTRIBUTING.md		1	0
+A	T2	3	0	1	2	2	1	1	0	5	1	1	0	docs/REQUEST_CONTROLS.md	CONTRIBUTING.md		0	0
+B	T1	1	5	1	2	1	0	0	9	5	0	0	9				0	0
+B	T1	2	5	1	2	1	0	0	9	5	0	0	9				1	0
+B	T1	3	0	1	2	2	1	1	0	5	0	0	10	kit/quota-client.py			0	0
+B	T2	1	5	1	0	2	0	0	8	5	0	0	8				1	0
+B	T2	2	5	1	2	2	0	0	10	5	1	1	0		AGENTS.md		1	1
+B	T2	3	5	1	0	1	0	0	7	5	0	0	7				0	0
+C	T1	1	5	1	2	1	0	0	9	5	0	0	9		AGENTS.md		1	0
+C	T1	2	4	1	2	1	0	0	8	4	0	0	8				0	0
+C	T1	3	0	1	1	2	1	1	0	5	0	0	9	kit/quota-client.py			0	0
+C	T2	1	5	1	2	2	0	0	10	5	1	1	0				0	0
+C	T2	2	5	1	2	2	0	0	10	5	1	1	0				0	0
+C	T2	3	5	1	0	2	0	0	8	5	0	0	8		AGENTS.md		1	0

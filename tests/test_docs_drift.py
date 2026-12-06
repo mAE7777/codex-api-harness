@@ -5,6 +5,8 @@ import sys
 import unittest
 
 from guard import HARNESS_TOOLS
+from policy import legacy
+from runtime_controls import defaults
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND_MENTION = re.compile(r'(?:`|^[ \t]*(?:\$ +)?)!?codex-api(?:-client)?[ \t]+([a-z][a-z0-9-]*)\b', re.MULTILINE)
@@ -31,6 +33,12 @@ class DocsDriftTests(unittest.TestCase):
         names = re.findall(r'^\| `([a-z_]+)` \|', table, re.MULTILINE)
         self.assertCountEqual(names, HARNESS_TOOLS)
         self.assertIn('| `extract` | `provider`, `url` | `tavily` |', table)
+
+    def test_controls_field_table_matches_the_executable_schema(self):
+        source = (ROOT/'docs/REQUEST_CONTROLS.md').read_text()
+        table = source.split('## Review controls once\n',1)[1].split('\n## ',1)[0]
+        self.assertCountEqual(re.findall(r'^\| `([a-z_]+)` \|', table, re.MULTILINE),
+                              defaults(legacy()))
 
     def test_host_parser_commands_match_documentation(self):
         entry = 'import sys;sys.path.insert(0,sys.argv.pop(1));from controller import main;sys.exit(main())'
