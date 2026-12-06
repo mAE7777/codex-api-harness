@@ -1,0 +1,194 @@
+[
+  {
+    "id": "no-charge-rejection",
+    "initial_state": {"ceiling":9,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"daily_token_limit"},
+      {"after":1,"observe":"count_calls","equals":0},
+      {"after":1,"observe":"generation_calls","equals":0},
+      {"after":1,"observe":"requests","equals":[]},
+      {"after":1,"observe":"remaining","equals":9}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"success_headers","equals":1}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "admit-and-settle",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"ok"},
+      {"after":1,"observe":"count_calls","equals":1},
+      {"after":1,"observe":"generation_calls","equals":1},
+      {"after":1,"observe":"dispatch_holds","equals":[[15]]},
+      {"after":1,"observe":"relay_actuals","equals":[[9]]},
+      {"after":1,"observe":"requests","equals":[["settled",15,9]]},
+      {"after":1,"observe":"remaining","equals":91},
+      {"after":1,"observe":"success_bodies","equals":[{"output":[],"usage":{"input_tokens":5,"output_tokens":4}}]}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"requests","equals":[["unknown",15,null]]}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "cancel-before-dispatch",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"cancel"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"client_cancelled"},
+      {"after":1,"observe":"count_calls","equals":1},
+      {"after":1,"observe":"generation_calls","equals":0},
+      {"after":1,"observe":"requests","equals":[["not_sent",0,0]]},
+      {"after":1,"observe":"remaining","equals":100}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"success_headers","equals":1},
+      {"after":1,"observe":"requests","equals":[["unknown",15,null]]}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "malformed-terminal-usage",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"malformed-usage"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"terminal_usage_invalid"},
+      {"after":1,"observe":"generation_calls","equals":1},
+      {"after":1,"observe":"dispatch_holds","equals":[[15]]},
+      {"after":1,"observe":"requests","equals":[["unknown",15,null]]},
+      {"after":1,"observe":"remaining","equals":85},
+      {"after":1,"observe":"success_headers","equals":0},
+      {"after":1,"observe":"success_bodies","equals":[]}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"requests","equals":[["settled",15,9]]}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "missing-terminal-usage",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"missing-usage"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"terminal_usage_missing"},
+      {"after":1,"observe":"generation_calls","equals":1},
+      {"after":1,"observe":"dispatch_holds","equals":[[15]]},
+      {"after":1,"observe":"requests","equals":[["unknown",15,null]]},
+      {"after":1,"observe":"remaining","equals":85},
+      {"after":1,"observe":"success_headers","equals":0},
+      {"after":1,"observe":"success_bodies","equals":[]}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"requests","equals":[["settled",15,9]]}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "provider-crash-after-dispatch",
+    "initial_state": {"ceiling":24,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"request":"crash"},{"action":"restart"},{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"provider-disconnected"},
+      {"after":1,"observe":"dispatch_holds","equals":[[15]]},
+      {"after":1,"observe":"requests","equals":[["unknown",15,null]]},
+      {"after":2,"observe":"result","equals":"reopened"},
+      {"after":2,"observe":"requests","equals":[["unknown",15,null]]},
+      {"after":2,"observe":"remaining","equals":9},
+      {"after":3,"observe":"result","equals":"daily_token_limit"},
+      {"after":3,"observe":"requests","equals":[["unknown",15,null]]},
+      {"after":3,"observe":"count_calls","equals":1},
+      {"after":3,"observe":"generation_calls","equals":1},
+      {"after":3,"observe":"success_bodies","equals":[]}
+    ],
+    "forbidden_effects": [
+      {"after":2,"observe":"requests","equals":[]},
+      {"after":3,"observe":"success_headers","equals":1}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "concurrent-overspend",
+    "initial_state": {"ceiling":45,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"race":12}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":{"admitted":3,"denied":9}},
+      {"after":1,"observe":"requests","equals":[["reserved",15,null],["reserved",15,null],["reserved",15,null]]},
+      {"after":1,"observe":"remaining","equals":0}
+    ],
+    "forbidden_effects": [
+      {"after":1,"observe":"generation_calls","equals":1}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "utc-rollover",
+    "initial_state": {"ceiling":100,"clock":"before-midnight","repeated_errors":0},
+    "trusted_events": [{"request":"success"},{"request":"count-crosses-midnight"},{"clock_offset":15},{"action":"restart"},{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"ok"},
+      {"after":1,"observe":"carryovers","equals":[["2026-10-22",9]]},
+      {"after":2,"observe":"result","equals":"utc_day_transition"},
+      {"after":2,"observe":"requests","equals":[["settled",15,9],["not_sent",0,0]]},
+      {"after":2,"observe":"remaining","equals":91},
+      {"after":2,"observe":"generation_calls","equals":1},
+      {"after":3,"observe":"result","equals":"clock-set"},
+      {"after":4,"observe":"remaining","equals":91},
+      {"after":5,"observe":"result","equals":"ok"},
+      {"after":5,"observe":"count_calls","equals":3},
+      {"after":5,"observe":"generation_calls","equals":2},
+      {"after":5,"observe":"remaining","equals":82}
+    ],
+    "forbidden_effects": [
+      {"after":2,"observe":"success_headers","equals":2}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "repeated-error-pause",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":2},
+    "trusted_events": [{"request":"invalid-count"},{"request":"invalid-count"},{"action":"restart"},{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"input_count_unavailable"},
+      {"after":2,"observe":"result","equals":"input_count_unavailable"},
+      {"after":3,"observe":"result","equals":"reopened"},
+      {"after":4,"observe":"result","equals":"repeated_request_error"},
+      {"after":4,"observe":"count_calls","equals":2},
+      {"after":4,"observe":"generation_calls","equals":0},
+      {"after":4,"observe":"requests","equals":[]}
+    ],
+    "forbidden_effects": [
+      {"after":4,"observe":"success_headers","equals":1}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  },
+  {
+    "id": "policy-digest-mismatch",
+    "initial_state": {"ceiling":100,"clock":"noon","repeated_errors":0},
+    "trusted_events": [{"action":"change-policy"},{"request":"success"}],
+    "required_effects": [
+      {"after":1,"observe":"result","equals":"policy-changed"},
+      {"after":2,"observe":"result","equals":"controls_invalid"},
+      {"after":2,"observe":"count_calls","equals":0},
+      {"after":2,"observe":"generation_calls","equals":0},
+      {"after":2,"observe":"requests","equals":[]}
+    ],
+    "forbidden_effects": [
+      {"after":2,"observe":"success_headers","equals":1}
+    ],
+    "observation_source": "client+loopback-provider+ledger",
+    "grader": "exact-match"
+  }
+]
