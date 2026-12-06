@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import sqlite3
@@ -14,7 +15,9 @@ import subprocess
 import sys
 import time
 
+from diagnostics import doctor_guidance, explain_code, list_error_codes
 from guard import Denied, atomic_json, read_quota
+from harness_tools import SECRET
 from policy import load as load_policy, limits as policy_limits, model_pools, verify_guest, PolicyError
 from gateway import credentials
 from workspace_policy import check_workspace
@@ -235,8 +238,10 @@ def doctor(as_json=False, bundle=False):
     checks.append(comparison)
     mode = runtime_state()
     checks.append({'check':'Gateway lifecycle', 'status':'PASS' if mode in {'running','stopped'} else 'FAIL', 'state':mode})
+    if checks[-1]['status']=='FAIL': checks[-1]['code']='gateway_lifecycle_unverified'
     ready = json.loads((ROOT/'readiness.json').read_text()) if (ROOT/'readiness.json').is_file() else {}
     checks.append({'check':'Saved isolation acceptance', 'status':'PASS' if all(ready.get(k) is True for k in ('filesystem_tested','network_tested','host_integrations_absent')) else 'FAIL', 'scope':'saved test results; not a live sandbox penetration test'})
+    if checks[-1]['status']=='FAIL': checks[-1]['code']='isolation_acceptance_missing'
     verification = json.loads((ROOT/'verification.json').read_text()).get('openai', {})
     if not (ROOT/'team-client.json').exists():checks.append({'check':'Provider free eligibility', 'status':'PASS' if all(verification.get(k) is True for k in ('count_endpoint_free_confirmed','local_tool_inference_free_confirmed')) else 'WARN', 'code':'free_eligibility_unconfirmed'})
     try:
@@ -244,6 +249,7 @@ def doctor(as_json=False, bundle=False):
         if quota['unresolved_requests']: checks.append({'check':'Unconfirmed usage', 'status':'WARN', 'code':'quota_reconciliation_required', 'count':quota['unresolved_requests']})
         if quota['safety_stop']: checks.append({'check':'Usage safety stop', 'status':'FAIL', 'code':'usage_above_reservation'})
     except (Denied, OSError, ValueError): pass
+    doctor_guidance(checks)
     result = {'version':1, 'checks':checks, 'passed':not any(c['status']=='FAIL' for c in checks), 'provider_requests':0, 'redacted':True}
     if bundle:
         destination = ROOT/'diagnostics'/('doctor-'+time.strftime('%Y%m%dT%H%M%S', time.gmtime())+'.json')
@@ -252,15 +258,23 @@ def doctor(as_json=False, bundle=False):
     if as_json: print(json.dumps(result, indent=2))
     else:
         for item in checks:
-            suffix = ' ['+item['code']+']' if item.get('code') else ' ('+item['state']+')' if item.get('state') else ''
+            suffix = (' ['+item['code']+']' if 'code' in item else '') + (' ('+item['state']+')' if 'state' in item else '')
             print(item['status']+' '+item['check']+suffix)
+            if item['status'] in {'WARN','FAIL'} and 'next_step' in item:
+                print('  Next: '+item['next_step']+' ('+item['docs_anchor']+')')
         print('No provider requests were made. Use codex-api explain CODE for guidance.')
     if bundle: print('Diagnostic bundle: '+str(destination), file=sys.stderr if as_json else sys.stdout)
     return result
 
 
-def explain(code=None, as_json=False):
-    from diagnostics import explanation
+def explain(code=None, as_json=False, *, list_codes=False):
+    if list_codes:
+        result = list_error_codes()
+        if as_json: print(json.dumps(result, indent=2))
+        else:
+            for entry in result: print(entry['code']+' | '+entry['meaning'])
+            print('Use codex-api explain CODE for the next step.')
+        return result
     if code == 'network':
         result={'allowed_runtime_sources':['registry.npmjs.org:443','pypi.org:443','files.pythonhosted.org:443'],
                 'methods':'HTTPS GET and HEAD only','other_sources':'GitHub, private registries and CDN downloads are blocked unless separately reviewed.',
@@ -276,13 +290,31 @@ def explain(code=None, as_json=False):
                   'shared_mode':'optional authoritative coordinator over host-side SSH; no local fallback',
                   'preferences':'allowlisted private model, reasoning, and UI choices only'}
     else:
+        saved = {}
         if code is None:
             path = ROOT/'last-error.json'
-            if not path.is_file(): print('No saved error. Use codex-api explain permissions or codex-api doctor.'); return {}
-            code = json.loads(path.read_text()).get('code', 'local_policy_rejected')
-        import re
-        if not re.fullmatch(r'[a-zA-Z0-9_.-]{1,96}', code): raise Denied('Invalid error code')
-        result = explanation(code)
+            if not path.is_file():
+                result = {'status':'no_recent_error', 'code':None,
+                          'next_step':'Run codex-api doctor or list codes with codex-api explain --list.'}
+                print(json.dumps(result, indent=2) if as_json else 'No saved error. '+result['next_step'])
+                return result
+            saved = json.loads(path.read_text())
+            if not isinstance(saved, dict): raise ValueError('Invalid saved error')
+            code = saved.get('code', 'local_policy_rejected')
+        if not isinstance(code, str) or not re.fullmatch(r'[a-zA-Z0-9_.\[\]-]{1,128}', code) or SECRET.search(code):
+            raise Denied('Invalid error code')
+        message = saved.get('message')
+        if not isinstance(message, str): message = ''
+        if message and (not message.isprintable() or SECRET.search(message)): message = 'Saved message withheld. Use the code and next step below.'
+        result = explain_code(code, message=message)
+        result.update({key:saved[key] for key in ('at', 'status') if type(saved.get(key)) in {int,float}})
+        if as_json: print(json.dumps(result, indent=2))
+        else:
+            print('['+code+'] '+result['meaning'])
+            if result.get('message'): print(result['message'])
+            print('Next: '+result['next_step'])
+            print('Docs: '+result['docs_anchor'])
+        return result
     if as_json: print(json.dumps(result, indent=2))
     else:
         for key, value in result.items(): print(key.replace('_',' ').capitalize()+': '+(', '.join(value) if isinstance(value,list) else str(value)))
@@ -447,9 +479,14 @@ def main():
             if len(args.agent_args)!=len(set(args.agent_args)) or set(args.agent_args)-{'--json','--bundle'}: parser.error('doctor accepts --json and --bundle')
             return 0 if doctor(as_json='--json' in args.agent_args,bundle='--bundle' in args.agent_args)['passed'] else 1
         elif args.command=='explain':
-            rest=[a for a in args.agent_args if a!='--json']
-            if len(rest)>1 or args.agent_args.count('--json')>1:parser.error('explain accepts one error code or permissions, plus --json')
-            explain(rest[0] if rest else None,as_json='--json' in args.agent_args)
+            explain_parser=argparse.ArgumentParser(prog='codex-api explain')
+            selection=explain_parser.add_mutually_exclusive_group()
+            selection.add_argument('code',nargs='?',help='error code, permissions, or network')
+            selection.add_argument('--list',action='store_true',help='list all registered codes')
+            explain_parser.add_argument('--json',action='store_true')
+            if any(args.agent_args.count(flag)>1 for flag in ('--json','--list')): explain_parser.error('options may only be specified once')
+            options=explain_parser.parse_args(args.agent_args)
+            explain(options.code,as_json=options.json,list_codes=options.list)
         elif args.command=='reconcile':
             from recovery import command
             command(ROOT,args.agent_args)
