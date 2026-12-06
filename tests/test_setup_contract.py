@@ -541,10 +541,10 @@ class SetupContractTests(unittest.TestCase):
             self.assertEqual(inventory['sandbox_cli_version'],setup.SBX_VERSION)
 
     def test_unusable_explicit_sandbox_runtime_offers_private_bootstrap(self):
-        missing = self.root/'missing-sbx'
-        non_executable = self.root/'non-executable-sbx'
+        missing = self.base/'missing-sbx'
+        non_executable = self.base/'non-executable-sbx'
         non_executable.touch(mode=0o600)
-        for path in (missing, non_executable, self.root):
+        for path in (missing, non_executable, self.base):
             with self.subTest(path=path):
                 inventory = self.contract('inspect','--sbx',str(path))
                 self.assertFalse(inventory['sandbox_cli_found'])
@@ -665,7 +665,7 @@ class SetupContractTests(unittest.TestCase):
                                  '--baseline-a','5','--baseline-b','8','--allow-api-charges'])
         atomic_json(self.home/'readiness.json',dict.fromkeys(READINESS,True))
         self.assertEqual(self.contract('next')['phase'],'ready')
-        other_python = self.root/'Other Python'
+        other_python = self.base/'Other Python'
         other_python.symlink_to(sys.executable)
         current = setup.launcher_text(self.home)
         other_wrapper = current.replace(shlex.quote(str(Path(sys.executable).resolve())),shlex.quote(str(other_python)),1)
