@@ -475,16 +475,19 @@ class Ledger:
             raise Denied('Recorded token usage needs reconciliation before further model requests.',code='quota_reconciliation_required')
         now = self.check_clock()
         period, scope = now.strftime("%Y-%m-%d"), "openai:" + group
-        with self.transaction():
+        # The process lease and mutex exclude every other writer, so these reads
+        # are consistent; only the first check of a day writes (and witnesses).
+        with self.mutex:
             if self.db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
                 raise Denied("An earlier trial request has incomplete usage data. Remaining quota cannot be determined safely.", code="quota_history_unknown")
             row = self.db.execute("SELECT ceiling,baseline FROM budgets WHERE scope=? AND period=?", (scope,period)).fetchone()
             if row is None:
-                baseline = self.db.execute("SELECT COALESCE(SUM(actual),0) FROM requests WHERE scope='openai:metered' AND period=?", (period,)).fetchone()[0]
-                self.db.execute("INSERT INTO budgets VALUES (?,?,?,?)", (scope,period,ceiling,baseline))
+                with self.transaction():
+                    baseline = self.db.execute("SELECT COALESCE(SUM(actual),0) FROM requests WHERE scope='openai:metered' AND period=?", (period,)).fetchone()[0]
+                    self.db.execute("INSERT INTO budgets VALUES (?,?,?,?)", (scope,period,ceiling,baseline))
             elif row[0] != ceiling:
                 raise Denied("The daily limit differs from the ledger. Reconcile the settings first; recorded usage will not be reset.", code="quota_settings_changed")
-        return pool_info(self.db, group, ceiling, period)
+            return pool_info(self.db, group, ceiling, period)
 
     def reserve_daily(self, group, ceiling, amount, payload):
         if type(amount) is not int or amount <= 0: raise Denied("Invalid reservation")

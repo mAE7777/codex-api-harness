@@ -55,6 +55,11 @@ def verify(ledger, expected):
         raise RuntimeError(f"ledger work mismatch: expected {expected} settled cycles, found {actual}")
 
 
+def commits(ledger):
+    """Witnessed commits so far: each costs one WAL fsync and two witness fsyncs."""
+    return ledger.db.execute("SELECT sequence FROM meta").fetchone()[0]
+
+
 def ledger_trial(workers, per_worker, warmup):
     with tempfile.TemporaryDirectory() as directory:
         ledger = Ledger(directory, initialize=True, clock=clock)
@@ -75,6 +80,7 @@ def ledger_trial(workers, per_worker, warmup):
                 except Exception as error:
                     warmup_errors.append(type(error).__name__)
 
+            first = commits(ledger)
             starts = []
             barrier = threading.Barrier(workers + 1, action=lambda: starts.append(time.perf_counter_ns()), timeout=10)
 
@@ -103,7 +109,8 @@ def ledger_trial(workers, per_worker, warmup):
                 work_verified = False
             return {"completed": len(samples), "errors": len(errors), "error_types": sorted(set(errors)),
                     "work_verified": work_verified, "latency_ms": latency(samples),
-                    "cycles_per_second": round(len(samples) / elapsed, 6)}
+                    "cycles_per_second": round(len(samples) / elapsed, 6),
+                    "commits_per_cycle": round((commits(ledger) - first) / max(1, len(samples)), 6)}
         finally:
             ledger.close()
 
@@ -143,6 +150,7 @@ def gateway_trial(requests, warmup, gateway_first):
                         errors[side].append(type(error).__name__)
             results = {}
             for side in order:
+                first = commits(lab.ledger)
                 samples = []
                 for _ in range(requests):
                     try:
@@ -150,7 +158,8 @@ def gateway_trial(requests, warmup, gateway_first):
                     except Exception as error:
                         errors[side].append(type(error).__name__)
                 results[side] = {"completed": len(samples), "errors": len(errors[side]),
-                                 "error_types": sorted(set(errors[side])), "latency_ms": latency(samples)}
+                                 "error_types": sorted(set(errors[side])), "latency_ms": latency(samples),
+                                 "commits_per_request": round((commits(lab.ledger) - first) / max(1, len(samples)), 6)}
 
         provider_calls = {"count": lab.provider.count_calls, "generation": lab.provider.generation_calls}
         work_verified = provider_calls == {"count": requests + warmup, "generation": 2 * (requests + warmup)}
@@ -208,6 +217,8 @@ def run(trials, requests, cycles, workers, warmup):
                                       for k in rows[0]["serial"]["latency_ms"]},
         "ledger_cycles_per_second": {side: summary([r[side]["cycles_per_second"] for r in rows])
                                      for side in ("serial", "contended")},
+        "ledger_commits_per_cycle": summary([r["serial"]["commits_per_cycle"] for r in rows]),
+        "gateway_commits_per_request": summary([r["http"]["gateway"]["commits_per_request"] for r in rows]),
     }
     for side in ("direct", "gateway"):
         report["summary"][side + "_ms"] = {k: summary([r["http"][side]["latency_ms"][k] for r in rows])
