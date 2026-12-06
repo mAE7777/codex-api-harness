@@ -202,6 +202,8 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
                     readiness = _setup_metadata(fd,'readiness.json')
             finally: os.close(fd)
     installed = bool(manifest and manifest.get('version')==1 and isinstance(manifest.get('files'),dict))
+    version = manifest.get('harness_version') if installed else None
+    legacy_setup = isinstance(version,str) and re.fullmatch(r'0\.[12]\.\d+',version) is not None
     pending = _kind(home/'upgrade-pending.json') if home_kind=='directory' else 'missing'
     launcher_kind = _kind(launcher)
     collision = launcher_kind!='missing' and (not installed or launcher_kind!='file' or not launcher_matches(home,launcher))
@@ -253,6 +255,12 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         step('review_installation','Review installation directory','This path has no readable owned installation manifest. Choose an unused private path; preserve existing files.',PROJECT,reason='gateway_state_unavailable')
     elif installed and (profile.get('quota_guard') is not True or len(profiles)>1 or team not in {'missing','directory'} or joined not in {'missing','file'}):
         step('review_installation','Review private setup state','The installed configuration is unavailable or conflicts with the team state. Preserve it and inspect locally.',MODE,reason='gateway_state_unavailable')
+    elif legacy_setup:
+        summary = ('Review a state-preserving layout migration before setup. Preserve the old installation and usage ledger.'
+                   if manifest.get('layout_version')!=2 else
+                   'Review and apply a state-preserving upgrade before setup. Do not overwrite this installation or reset usage.')
+        step('review_legacy_upgrade','Review an upgrade for the legacy installation',summary,
+             'docs/UPDATES.md#update',reason='upgrade_review_required')
     elif policy_pending:
         step('recover_policy','Recover interrupted policy change','Preserve the draft and journal. Complete the original reviewed policy operation before continuing.',POLICY,reason='policy_change_pending')
     elif personal and (not policy_present or billing is None):
@@ -290,7 +298,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
     step('choose_mode','Choose setup mode','Use --mode on subsequent setup reads until the binding is recorded by setup.',MODE,
          done=selected!='unknown',required=(mode_choice,))
 
-    if selected in {'personal','team_coordinator'}:
+    if not legacy_setup and selected in {'personal','team_coordinator'}:
         reviewed = policy_present
         review = choice('policy_review','Has the owner reviewed model capabilities, actual daily allowances, prior usage and the selected tier?',POLICY,(
             ('review_actual_policy','Review the actual account','Verify model capabilities and confirm each pool and baseline before applying the exact digest.'),
@@ -316,7 +324,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
             ('fill_locally','Fill the private file','Keep the restricted project key out of chat, mounted files and command arguments.'),
             ('defer','Leave credentials unconfigured','Do not enable requests until the owner saves the key locally.')),current)
 
-    if selected=='personal':
+    if not legacy_setup and selected=='personal':
         credentials_saved = personal and key_kind=='file'
         credential = credentials_choice(KEY,'fill_locally' if credentials_saved else None)
         billing_id = billing_choice(billing)
@@ -335,14 +343,14 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
             step('review_organization_traffic','Review organization traffic',
                  'Requests remain blocked because other organization calls are not accounted for. Review the actual traffic and shared quota with the owner; do not reconfigure the account or reset usage.',
                  BILLING,required=(callers,),reason='organization_usage_unknown')
-    elif selected=='team_member':
+    elif not legacy_setup and selected=='team_member':
         invitation = choice('invitation_review','Has the member reviewed the private invitation and its policy?',TEAM,(
             ('review_invitation','Review the coordinator invitation','Inspect the policy and use its reviewed digest; no local OpenAI key or personal billing choice is needed.'),
             ('defer','Wait for a verified invitation','Do not join or create a separate personal ledger.')),
             'review_invitation' if joined=='file' else None)
         step('join_team','Join the reviewed coordinator','Inspect the private invitation with team join --inspect, then join with the exact reviewed policy digest.',
              TEAM,done=joined=='file',required=(invitation,))
-    elif selected=='team_coordinator':
+    elif not legacy_setup and selected=='team_coordinator':
         credentials_placed, member_billing = _coordinator_setup(home/'team') if team=='directory' else (False,None)
         traffic = choice('coordinator_traffic','Will every caller sharing these allowance pools use this coordinator?',TEAM,(
             ('coordinate_all','Coordinate all callers','Use one ledger and include all earlier organization usage in each baseline.'),
@@ -360,7 +368,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              TEAM,done=credentials_placed and member_billing is not None,
              required=(credential,billing_choice(member_billing,coordinator=True)),args=(cli,'team','status'))
 
-    if selected in SETUP_MODES:
+    if not legacy_setup and selected in SETUP_MODES:
         sandbox = () if selected=='team_coordinator' else (choice('sandbox_preparation',
             'May setup build and verify the dedicated sandbox with the current host policy?',PREPARE,(
                 ('prepare','Prepare with existing host policy','Build pinned tools and run local checks; no provider request or shared host policy change.'),

@@ -638,6 +638,27 @@ class SetupContractTests(unittest.TestCase):
         self.assertEqual(action['command'].replace(str(self.base),'<BASE>'),'python3 setup.py recover --home <BASE>/private')
         self.assertNotIn('not for output',json.dumps(result))
 
+    def test_legacy_installations_require_review_before_recommending_policy_commands(self):
+        self.install()
+        path = self.home/'installation.json'
+        manifest = json.loads(path.read_text())
+        for version, layout, form, guidance in (
+            ('0.1.0',None,{'commands':'','resolve_app':False},'layout migration'),
+            ('0.2.0',2,{'commands':'team|extensions|protect|upgrade|'},'state-preserving upgrade'),
+        ):
+            with self.subTest(version=version):
+                metadata = dict(manifest,harness_version=version)
+                if layout is None: metadata.pop('layout_version')
+                atomic_json(path,metadata)
+                self.launcher.write_text(setup.launcher_text(self.home,**form))
+                plan = self.contract('plan','--mode','personal')
+                self.assertFalse(plan['target']['launcher_conflict'])
+                self.assertEqual(plan['phase'],'blocked')
+                self.assertEqual(plan['next_action']['step_id'],'review_legacy_upgrade')
+                self.assertIn(guidance,plan['next_action']['summary'])
+                self.assertEqual([item['code'] for item in plan['blockers']],['upgrade_review_required'])
+                self.assertTrue(all(step['command'] is None for step in plan['steps']))
+
     def test_configured_ready_golden_and_conflicting_mode(self):
         self.install()
         key = self.home/'openai-key.env'
