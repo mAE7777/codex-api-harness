@@ -16,6 +16,15 @@ MISSING_EXAMPLES = set()
 @unittest.skipIf(sys.flags.isolated and not (ROOT/'scripts/check_public.py').exists(),
                  'Reviewed upgrade snapshots do not contain documentation')
 class DocsDriftTests(unittest.TestCase):
+    def test_setup_contract_links_to_existing_sections(self):
+        links = set()
+        for path in ('app/onboarding.py', 'docs/SHARED.md'):
+            links.update(re.findall(r'SETUP\.md#([a-z0-9-]+)', (ROOT/path).read_text()))
+        headings = re.findall(r'^#{1,6} (.+)$', (ROOT/'SETUP.md').read_text(), re.MULTILINE)
+        anchors = {re.sub(r'[^a-z0-9 -]', '', heading.lower()).replace(' ', '-') for heading in headings}
+        self.assertTrue(links, 'No setup section links found')
+        self.assertEqual(links - anchors, set(), 'Setup contract or shared guide links to a missing section')
+
     def test_generated_tool_reference_lists_gateway_allowlist(self):
         table = subprocess.check_output(
             [sys.executable, '-I', str(ROOT/'scripts/tool_reference.py')], text=True)
