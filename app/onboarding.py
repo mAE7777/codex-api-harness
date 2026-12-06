@@ -186,11 +186,11 @@ def _coordinator_setup(team):
     return credentials_placed,next(iter(billing_policies)) if len(billing_policies)==1 else 'per_member'
 
 
-def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=None):
+def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=None, workspace=None):
     home, launcher = (Path(path).expanduser().absolute() for path in (home,launcher))
     host = host_context or {}
     home_kind = _kind(home)
-    manifest = config = readiness = None
+    manifest = config = readiness = settings = None
     if home_kind=='directory':
         try: fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError: home_kind = 'unsafe'
@@ -200,8 +200,16 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
                 if manifest:
                     config = _setup_metadata(fd,'verification.json')
                     readiness = _setup_metadata(fd,'readiness.json')
+                    if workspace is not None:
+                        settings = _setup_metadata(fd,'settings.json')
             finally: os.close(fd)
     installed = bool(manifest and manifest.get('version')==1 and isinstance(manifest.get('files'),dict))
+    workspace_mismatch = False
+    if installed and workspace is not None:
+        try:
+            workspace_mismatch = (settings or {}).get('workspace') != str(Path(workspace).expanduser().resolve())
+        except (OSError, RuntimeError, ValueError):
+            workspace_mismatch = True
     version = manifest.get('harness_version') if installed else None
     legacy_setup = isinstance(version,str) and re.fullmatch(r'0\.[12]\.\d+',version) is not None
     pending = _kind(home/'upgrade-pending.json') if home_kind=='directory' else 'missing'
@@ -246,7 +254,11 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         steps.append(SetupStep(identity,title,status,any(not choices[key].resolved for key in required),summary,
             shlex.join(args) if args else None,required,(reason,) if reason else (),docs))
 
-    if pending!='missing':
+    if workspace_mismatch:
+        step('review_workspace','Review the workspace binding',
+             'The requested workspace does not match a readable saved binding. Use the original project or review a separate installation; nothing was changed.',
+             PROJECT,reason='local_policy_rejected')
+    elif pending!='missing':
         step('recover_upgrade','Recover interrupted upgrade',
              'Use the reviewed recovery path; do not reinstall, delete the journal, or reset usage.',
              'docs/UPDATES.md#interrupted-activation',reason='upgrade_pending',
@@ -382,6 +394,8 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              'Run local isolation and protocol acceptance. If Docker host settings conflict, review them before any shared change.',
              PREPARE,done=prepared and bool(sandbox),required=sandbox,skipped=not sandbox,args=(cli,'prepare') if sandbox else None)
 
+    if workspace_mismatch:
+        steps, choices = steps[:1], {}
     index = next((i for i,item in enumerate(steps) if item.status in {'blocked','pending'}),None)
     action = None
     if index is not None:
@@ -397,7 +411,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         blockers.append({key:guide[key] for key in ('code','meaning','next_step','docs_anchor')})
     payload = {'schema_version':SETUP_CONTRACT_VERSION, 'command':command, 'mode':selected,
                'phase':'blocked' if blockers else action['step_id'] if action else 'ready',
-               'resumable':installed, 'progress':{'completed_steps':len(completed),'total_steps':total,
+               'resumable':installed and not workspace_mismatch, 'progress':{'completed_steps':len(completed),'total_steps':total,
                    'completed_ids':completed,'pending_ids':pending_ids,'percent':len(completed)*100//total},
                'next_action':action, 'owner_choices':[asdict(value) for key,value in choices.items()
                    if command!='next' or action and key in action['required_choices'] and not value.resolved],

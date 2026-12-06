@@ -79,12 +79,12 @@ def _host_context(home, launcher, sbx=None):
             'provider_requests':0,'secret_contents_read':False}
 
 
-def inspect_context(home=None, launcher=None, *, mode=None, command='inspect', sbx=None):
+def inspect_context(home=None, launcher=None, *, mode=None, command='inspect', sbx=None, workspace=None):
     """Inventory only. Never enumerate repositories, env values, or auth files."""
     home=Path(home or DEFAULT_HOME).expanduser().absolute()
     launcher=Path(launcher or DEFAULT_LAUNCHER).expanduser().absolute()
     host=_host_context(home,launcher,sbx)
-    contract=evaluate_setup_contract(home,launcher,command=command,mode=mode,host_context=host)
+    contract=evaluate_setup_contract(home,launcher,command=command,mode=mode,host_context=host,workspace=workspace)
     return host|contract if command=='inspect' else contract
 
 
@@ -241,7 +241,7 @@ def main(argv=None):
     if args.mode and not read_only:parser.error('--mode applies only to inspect, plan or next')
     try:
         if read_only:
-            result=inspect_context(args.home,args.launcher,mode=args.mode,command=args.action,sbx=args.sbx)
+            result=inspect_context(args.home,args.launcher,mode=args.mode,command=args.action,sbx=args.sbx,workspace=args.workspace)
             if args.json or args.action=='inspect':print(json.dumps(result,indent=2))
             else:print(format_setup_plan(result) if args.action=='plan' else format_setup_next(result))
             return 0

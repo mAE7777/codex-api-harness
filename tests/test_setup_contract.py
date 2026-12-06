@@ -684,6 +684,18 @@ class SetupContractTests(unittest.TestCase):
         conflict = self.contract('next','--mode','team_member')
         self.assertEqual((conflict['phase'],conflict['mode'],conflict['next_action']['step_id']),('blocked','personal','review_mode'))
 
+    def test_explicit_workspace_cannot_resume_a_different_installation(self):
+        self.install()
+        other = self.base/'other'
+        other.mkdir()
+        for command in ('inspect','plan','next'):
+            with self.subTest(command=command):
+                result = self.contract(command,'--workspace',str(other))
+                self.assertEqual((result['phase'],result['resumable']),('blocked',False))
+                self.assertEqual(result['next_action']['step_id'],'review_workspace')
+                self.assertIsNone(result['next_action']['command'])
+        self.assertTrue(self.contract('next','--workspace',str(self.project))['resumable'])
+
     def test_configured_installation_requires_its_own_launcher(self):
         self.install()
         (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
