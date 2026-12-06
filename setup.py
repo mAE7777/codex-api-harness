@@ -52,7 +52,8 @@ def default_sbx():
 
 
 def _host_context(home, launcher, sbx=None):
-    sbx=Path(sbx).expanduser().resolve() if sbx is not None else default_sbx()
+    selected=Path(sbx).expanduser().absolute() if sbx is not None else default_sbx()
+    sbx=shutil.which(str(selected)) if selected is not None else None
     version=None
     if sbx:
         try:

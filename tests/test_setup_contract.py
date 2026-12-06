@@ -540,6 +540,18 @@ class SetupContractTests(unittest.TestCase):
             inventory = setup.inspect_context(self.home,self.launcher,sbx=self.sbx)
             self.assertEqual(inventory['sandbox_cli_version'],setup.SBX_VERSION)
 
+    def test_unusable_explicit_sandbox_runtime_offers_private_bootstrap(self):
+        missing = self.root/'missing-sbx'
+        non_executable = self.root/'non-executable-sbx'
+        non_executable.touch(mode=0o600)
+        for path in (missing, non_executable, self.root):
+            with self.subTest(path=path):
+                inventory = self.contract('inspect','--sbx',str(path))
+                self.assertFalse(inventory['sandbox_cli_found'])
+                self.assertIsNone(inventory['sandbox_cli_version'])
+                choice = next(choice for choice in inventory['owner_choices'] if choice['id']=='sandbox_runtime')
+                self.assertIn('bootstrap',[option['id'] for option in choice['options']])
+
     def test_installed_unconfigured_mode_goldens(self):
         self.install()
         cases = (
