@@ -596,6 +596,20 @@ class SetupContractTests(unittest.TestCase):
         conflict = self.contract('next','--mode','team_member')
         self.assertEqual((conflict['phase'],conflict['mode'],conflict['next_action']['step_id']),('blocked','personal','review_mode'))
 
+    def test_personal_setup_stays_blocked_without_confirmed_organization_exclusivity(self):
+        self.install()
+        (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            configure(self.home,['--organization','org-FAKE1','--project','proj_FAKE1',
+                                 '--baseline-a','5','--baseline-b','8','--allow-api-charges'])
+        atomic_json(self.home/'readiness.json',dict.fromkeys(READINESS,True))
+        result = self.contract('next')
+        self.assertEqual(result['phase'],'blocked')
+        self.assertEqual(result['next_action']['step_id'],'review_organization_traffic')
+        self.assertIsNone(result['next_action']['command'])
+        self.assertEqual([blocker['code'] for blocker in result['blockers']],['organization_usage_unknown'])
+        self.assertIn('configure_account',result['progress']['completed_ids'])
+
     def test_reads_never_open_key_or_modify_tree_and_ignore_linked_metadata(self):
         self.install()
         sentinel = 'PRIVATE_KEY_FILE_SENTINEL'

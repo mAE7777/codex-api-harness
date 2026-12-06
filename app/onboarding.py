@@ -227,6 +227,10 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
             step('place_credentials','Restore the private API key',
                  'Have the owner restore the restricted key for the same project locally. Do not rebind the account or reset usage.',
                  KEY,required=(credential,),args=(cli,'credentials'))
+        if personal and profile.get('org_exclusive') is not True:
+            step('review_organization_traffic','Review organization traffic',
+                 'Requests remain blocked because other organization calls are not accounted for. Review the actual traffic and shared quota with the owner; do not reconfigure the account or reset usage.',
+                 BILLING,required=(callers,),reason='organization_usage_unknown')
     elif selected=='team_member':
         invitation = choice('invitation_review','Has the member reviewed the private invitation and its policy?',TEAM,(
             ('review_invitation','Review the coordinator invitation','Inspect the policy and use its reviewed digest; no local OpenAI key or personal billing choice is needed.'),
