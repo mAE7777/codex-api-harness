@@ -642,9 +642,11 @@ class SetupContractTests(unittest.TestCase):
         self.install()
         path = self.home/'installation.json'
         manifest = json.loads(path.read_text())
-        for version, layout, form, guidance in (
-            ('0.1.0',None,{'commands':'','resolve_app':False},'layout migration'),
-            ('0.2.0',2,{'commands':'team|extensions|protect|upgrade|'},'state-preserving upgrade'),
+        for version, layout, form, guidance, docs in (
+            ('0.1.0',None,{'commands':'','resolve_app':False},'layout migration',
+             'SETUP.md#2-choose-the-project-and-installation'),
+            ('0.2.0',2,{'commands':'team|extensions|protect|upgrade|'},'state-preserving upgrade',
+             'docs/UPDATES.md#update'),
         ):
             with self.subTest(version=version):
                 metadata = dict(manifest,harness_version=version)
@@ -656,6 +658,10 @@ class SetupContractTests(unittest.TestCase):
                 self.assertEqual(plan['phase'],'blocked')
                 self.assertEqual(plan['next_action']['step_id'],'review_legacy_upgrade')
                 self.assertIn(guidance,plan['next_action']['summary'])
+                self.assertEqual(plan['next_action']['docs_anchor'],docs)
+                name, _, anchor = docs.partition('#')
+                headings = re.findall(r'^#{1,6} +(.+?)\s*$', (ROOT/name).read_text(), flags=re.MULTILINE)
+                self.assertIn(anchor,[re.sub(r'[^\w -]','',title.lower()).replace(' ','-') for title in headings])
                 self.assertEqual([item['code'] for item in plan['blockers']],['upgrade_review_required'])
                 self.assertTrue(all(step['command'] is None for step in plan['steps']))
 

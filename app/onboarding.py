@@ -256,11 +256,15 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
     elif installed and (profile.get('quota_guard') is not True or len(profiles)>1 or team not in {'missing','directory'} or joined not in {'missing','file'}):
         step('review_installation','Review private setup state','The installed configuration is unavailable or conflicts with the team state. Preserve it and inspect locally.',MODE,reason='gateway_state_unavailable')
     elif legacy_setup:
-        summary = ('Review a state-preserving layout migration before setup. Preserve the old installation and usage ledger.'
-                   if manifest.get('layout_version')!=2 else
-                   'Review and apply a state-preserving upgrade before setup. Do not overwrite this installation or reset usage.')
+        if version.startswith('0.1.') or manifest.get('layout_version')!=2:
+            summary = ('Review a state-preserving layout migration before setup. Do not run the upgrade command on this layout. '
+                       'Preserve the existing installation and usage ledger.')
+            docs = PROJECT
+        else:
+            summary = 'Review and apply a state-preserving upgrade before setup. Do not overwrite this installation or reset usage.'
+            docs = 'docs/UPDATES.md#update'
         step('review_legacy_upgrade','Review an upgrade for the legacy installation',summary,
-             'docs/UPDATES.md#update',reason='upgrade_review_required')
+             docs,reason='upgrade_review_required')
     elif policy_pending:
         step('recover_policy','Recover interrupted policy change','Preserve the draft and journal. Complete the original reviewed policy operation before continuing.',POLICY,reason='policy_change_pending')
     elif personal and (not policy_present or billing is None):
