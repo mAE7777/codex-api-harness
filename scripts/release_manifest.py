@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ('app', 'scripts', 'kit', 'evals', 'benchmarks')
+CODE_ROOT_FILES = (Path('setup.py'), Path('pyproject.toml'))
 sys.path[:0] = [str(ROOT/'app'), str(ROOT/'tests')]
 
 import policy
@@ -28,9 +29,9 @@ def digest(data):
 
 def source_paths():
     if (ROOT/'.git').exists():
-        raw = subprocess.check_output(['git', 'ls-files', '-z', '--', *SOURCE_DIRS, 'setup.py'], cwd=ROOT)
+        raw = subprocess.check_output(['git', 'ls-files', '-z', '--', *SOURCE_DIRS, *CODE_ROOT_FILES], cwd=ROOT)
         return sorted({Path(name) for name in raw.decode().split('\0') if name})
-    return sorted({Path('setup.py')} | {
+    return sorted(set(CODE_ROOT_FILES) | {
         path.relative_to(ROOT)
         for directory in SOURCE_DIRS
         for path in (ROOT/directory).rglob('*')
@@ -68,7 +69,7 @@ def manifest():
     paths = source_paths()
     pins = installer_pins()
     code = {path.as_posix(): digest((ROOT/path).read_bytes()) for path in paths
-            if path == Path('setup.py') or path.parts[0] in {'app', 'scripts'}}
+            if path in CODE_ROOT_FILES or path.parts[0] in {'app', 'scripts'}}
     kit = {path.as_posix(): digest((ROOT/path).read_bytes()) for path in paths if path.parts[0] == 'kit'}
     loader = unittest.TestLoader()
     suite = loader.discover(str(ROOT/'tests'))

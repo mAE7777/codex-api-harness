@@ -40,7 +40,8 @@ class ReleaseManifestTests(unittest.TestCase):
             export.mkdir()
             for directory in ('app', 'scripts', 'kit', 'tests'):
                 shutil.copytree(ROOT/directory, export/directory, ignore=shutil.ignore_patterns('__pycache__'))
-            shutil.copyfile(ROOT/'setup.py', export/'setup.py')
+            for filename in ('setup.py', 'pyproject.toml'):
+                shutil.copyfile(ROOT/filename, export/filename)
             output = Path(tmp)/'manifest.json'
             written = run(ROOT, '--output', output)
             self.assertEqual(written.returncode, 0, written.stderr.decode())
@@ -57,7 +58,8 @@ class ReleaseManifestTests(unittest.TestCase):
 
             relative = 'kit/entrypoint.sh'
             guest = export/relative
-            changed = guest.read_bytes()+b'\n'
+            guest_original = guest.read_bytes()
+            changed = guest_original+b'\n'
             guest.write_bytes(changed)
             updated = run(export)
             self.assertEqual(updated.returncode, 0, updated.stderr.decode())
@@ -65,6 +67,13 @@ class ReleaseManifestTests(unittest.TestCase):
             self.assertEqual(after['kit'][relative], hashlib.sha256(changed).hexdigest())
             self.assertNotEqual(after['kit'][relative], before['kit'][relative])
             self.assertEqual(after['code']['sha256'], before['code']['sha256'])
+            stale = run(export, '--check', output)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn(b'Release manifest differs', stale.stderr)
+
+            guest.write_bytes(guest_original)
+            metadata = export/'pyproject.toml'
+            metadata.write_bytes(metadata.read_bytes()+b'\n')
             stale = run(export, '--check', output)
             self.assertEqual(stale.returncode, 1)
             self.assertIn(b'Release manifest differs', stale.stderr)
