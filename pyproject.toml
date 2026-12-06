@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "codex-api-harness"
+description = "A local, budget-controlled Codex CLI harness for Docker Sandboxes"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/mAE7777/codex-api-harness"
+
+[tool.hatch.version]
+path = "setup.py"
+pattern = "^VERSION = '(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+)'$"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "kit"]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["F", "B"]
+# Keep CI focused on bugs, not unused bindings, exception style or explicit zip defaults.
+ignore = ["F401", "F841", "B904", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# Existing eager loop callbacks and deliberately broad test assertions.
+"app/activity.py" = ["B023"]
+"app/policy.py" = ["B023"]
+"kit/quota-client.py" = ["B023"]
+"kit/tool-client.py" = ["B023"]
+"tests/test_rollover.py" = ["B023"]
+"tests/test_activity_controls.py" = ["B017"]
+# Existing duplicate diagnostic key; fixing the rendered explanation is out of scope.
+"app/diagnostics.py" = ["F601"]
