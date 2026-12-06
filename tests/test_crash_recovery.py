@@ -1,13 +1,16 @@
 """Hard exits at recovery boundaries, with no live provider credentials."""
 import contextlib
+import datetime as dt
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 from evals.lab import COUNT, GENERATE, NOON, PAYLOAD, context_lab
 from activity import session
 from guard import Denied, Ledger, atomic_json, canonical, read_quota
+from policy import digest, legacy, limits, verify_guest
 from recovery import command as reconcile, inspect
 from runtime_controls import Runtime, command, defaults, ensure_schema
 from shared import MemberBroker, Team, command as team_command
@@ -27,8 +31,49 @@ def clock():
     return NOON
 
 
+def controller_main(root, args):
+    import controller
+    with patch.object(controller, 'ROOT', root), patch.object(sys, 'argv', ['codex-api', *args]):
+        return controller.main()
+
+
+def policy_apply_args(root):
+    draft = root / 'review.json'
+    return ['policy', 'apply', str(draft), '--reviewed-digest', digest(json.loads(draft.read_text()))]
+
+
+def crash_policy_apply(root):
+    p = legacy({'daily_token_limits': {'A': 1000, 'B': 1000}})
+    atomic_json(root / 'verification.json', {'openai': {'policy': p}})
+    (root / 'paused').touch()
+    shutil.copytree(ROOT / 'kit', root / 'kit', ignore=shutil.ignore_patterns('__pycache__'))
+    ledger = Ledger(root / 'state', initialize=True, clock=clock)
+    try:
+        ledger.pause(False)
+        ledger.configure_budget('openai:B', '2026-10-21', 1000, baseline=7)
+        request = ledger.reserve_daily('B', 1000, 15, PAYLOAD)
+        ledger.dispatch_daily(request)
+        ledger.settle(request, 9)
+        ledger.pause()
+    finally:
+        ledger.close()
+    p['pools']['B']['daily_tokens'] += 100
+    atomic_json(root / 'review.json', p)
+
+    class FixedDay(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromtimestamp(NOON, tz)
+
+    with patch('configuration.dt', SimpleNamespace(datetime=FixedDay, timezone=dt.timezone)):
+        with patch.object(Ledger, '_write_witness', side_effect=lambda:os._exit(73)):
+            controller_main(root, policy_apply_args(root))
+
+
 def crash(root, point):
-    if point in {'legacy-metered-send', 'generation-witness'}:
+    if point == 'policy-witness':
+        crash_policy_apply(root)
+    elif point in {'legacy-metered-send', 'generation-witness'}:
         with context_lab(root, clock, 1000) as lab:
             broker = lab.broker()
             if point == 'legacy-metered-send':
@@ -95,6 +140,51 @@ class CrashRecovery(unittest.TestCase):
                                cwd=ROOT, capture_output=True, text=True, timeout=15)
         self.assertEqual(child.returncode, 73, child.stderr)
         return Path(temporary.name)
+
+    def cli(self, root, *args):
+        return subprocess.run([sys.executable, '-m', 'tests.test_crash_recovery', str(root), 'cli', *args],
+                              cwd=ROOT, capture_output=True, text=True, timeout=15)
+
+    def test_reviewed_witness_repair_unblocks_pending_policy_apply(self):
+        root = self.crash('policy-witness')
+        journal = root / 'policy-pending.json'
+        verification = root / 'verification.json'
+        pending = journal.read_bytes()
+        old = verification.read_bytes()
+        proposed = json.loads((root / 'review.json').read_text())
+        with contextlib.closing(sqlite3.connect(root / 'state/usage.sqlite3')) as db:
+            self.assertEqual(db.execute("SELECT ceiling,baseline FROM budgets WHERE scope='openai:B'").fetchone(),
+                             (limits(proposed)['B'], 7))
+            requests = db.execute('SELECT * FROM requests').fetchall()
+            self.assertEqual(db.execute('SELECT phase,reserved,actual FROM requests').fetchall(), [('settled', 15, 9)])
+        blocked = self.cli(root, *policy_apply_args(root))
+        self.assertEqual(blocked.returncode, 1)
+        self.assertIn('Ledger/witness mismatch', blocked.stderr)
+        repair = self.cli(root, 'reconcile', '--repair-witness', '--reviewed')
+        self.assertEqual(repair.returncode, 0, repair.stderr)
+        self.assertEqual(journal.read_bytes(), pending)
+        self.assertEqual(verification.read_bytes(), old)
+        retry = self.cli(root, *policy_apply_args(root))
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertFalse(journal.exists())
+        self.assertEqual(verify_guest(root), proposed)
+        quota = read_quota(root / 'state', limits(proposed), now=NOON, policy=proposed)
+        self.assertEqual(quota['daily_pools']['B']['remaining'], limits(proposed)['B'] - 7 - 9)
+        with contextlib.closing(sqlite3.connect(root / 'state/usage.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT * FROM requests').fetchall(), requests)
+
+    def test_pending_policy_blocks_every_other_reconcile_form(self):
+        root = self.crash('policy-witness')
+        path = root / 'state/ledger-witness.json'
+        witness = path.read_bytes()
+        for args in ([], ['--dry-run'], ['--template', 'a'*32], ['--apply', 'receipt.json'],
+                     ['--repair-witness'], ['--reviewed', '--repair-witness'],
+                     ['--repair-witness', '--reviewed', '--json']):
+            with self.subTest(args=args):
+                result = self.cli(root, 'reconcile', *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('[policy_change_pending]', result.stderr)
+                self.assertEqual(path.read_bytes(), witness)
 
     def test_generation_hold_can_be_reconciled_after_crash_before_witness(self):
         root = self.crash('generation-witness')
@@ -249,4 +339,7 @@ class CrashRecovery(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    crash(Path(sys.argv[1]), sys.argv[2])
+    root, point = Path(sys.argv[1]), sys.argv[2]
+    if point == 'cli':
+        raise SystemExit(controller_main(root, sys.argv[3:]))
+    crash(root, point)
