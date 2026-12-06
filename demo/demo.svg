@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 804" width="804" height="804" role="img" aria-labelledby="terminal-title terminal-desc">
+<title id="terminal-title">python3 demo/run.py</title>
+<desc id="terminal-desc">Terminal transcript of the offline Codex API Harness demo.</desc>
+<style>.terminal-text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 14px; white-space: pre; }</style>
+<rect x="0.5" y="0.5" width="803" height="803" rx="12" fill="#0d1117" stroke="#30363d"/>
+<path d="M 1 44 H 803" stroke="#30363d"/>
+<circle cx="22" cy="22" r="5" fill="#ff7b72"/>
+<circle cx="39" cy="22" r="5" fill="#e3b341"/>
+<circle cx="56" cy="22" r="5" fill="#7ee787"/>
+<g fill="#e6edf3">
+<text class="terminal-text" xml:space="preserve" x="402" y="27" text-anchor="middle" fill="#a8b3c2">python3 demo/run.py</text>
+<text class="terminal-text" xml:space="preserve" x="24" y="78" textLength="279" lengthAdjust="spacingAndGlyphs"><tspan fill="#f0f6fc" font-weight="700">CODEX API HARNESS</tspan><tspan>  </tspan><tspan fill="#79c0ff" font-weight="700">OFFLINE DEMO</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="98" textLength="576" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">Loopback only | no Docker | no credentials | no external network</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="118" textLength="504" lengthAdjust="spacingAndGlyphs"><tspan fill="#79c0ff">Policy 48f167a7e198  |  standard pool  |  100 tokens/day</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="158" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[1/7]  </tspan><tspan fill="#7ee787" font-weight="700">PASS  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Policy reviewed             </tspan><tspan fill="#a8b3c2">  0 settled /  0 held / 100 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="178" textLength="567" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       Exact digest approved for gpt-5.4; wrong digest rejected</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="198" textLength="288" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       [policy_review_required].</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="238" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[2/7]  </tspan><tspan fill="#7ee787" font-weight="700">PASS  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Request settled             </tspan><tspan fill="#a8b3c2"> 18 settled /  0 held /  82 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="258" textLength="486" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       HTTP 200 | 30 reserved, 18 actual, 12 released.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="298" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[3/7]  </tspan><tspan fill="#f2cc60" font-weight="700">DENIED</tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Policy enforced             </tspan><tspan fill="#a8b3c2"> 18 settled /  0 held /  82 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="318" textLength="729" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       HTTP 403 model_not_allowed | The model is outside the owner-approved model</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="338" textLength="171" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">         allowlist.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="358" textLength="756" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       HTTP 403 tool_disabled | The requested hosted or unreviewed tool is disabled.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="378" textLength="738" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       HTTP 429 daily_token_limit | The daily pool cannot cover the full input and</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="398" textLength="252" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">         output reservation.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="418" textLength="378" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       0 counts / 0 generation dispatches.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="458" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[4/7]  </tspan><tspan fill="#7ee787" font-weight="700">PASS  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Concurrent spend blocked    </tspan><tspan fill="#a8b3c2"> 48 settled /  0 held /  52 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="478" textLength="585" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       2 counted / 1 dispatched / 1 HTTP 429 [daily_token_limit].</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="498" textLength="549" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       Winner held 50 tokens until the refusal. Overspend: 0.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="538" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[5/7]  </tspan><tspan fill="#f2cc60" font-weight="700">HELD  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Stream loss and restart     </tspan><tspan fill="#a8b3c2"> 48 settled / 40 held /  12 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="558" textLength="675" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       SSE delta then disconnect; response.failed [terminal_usage_missing].</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="578" textLength="639" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       40 tokens survived restart. Retry: HTTP 429 [daily_token_limit].</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="618" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[6/7]  </tspan><tspan fill="#7ee787" font-weight="700">PASS  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Operator reconciled         </tspan><tspan fill="#a8b3c2"> 70 settled /  0 held /  30 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="638" textLength="558" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       No evidence: rejected. With verified evidence: applied.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="658" textLength="576" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       22 charged / 18 released. Replay: no change (idempotent).</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="698" textLength="720" lengthAdjust="spacingAndGlyphs"><tspan>[7/7]  </tspan><tspan fill="#7ee787" font-weight="700">PASS  </tspan><tspan>  </tspan><tspan fill="#f0f6fc" font-weight="700">Ledger receipt              </tspan><tspan fill="#a8b3c2"> 70 settled /  0 held /  30 remaining</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="718" textLength="612" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       100 tokens accounted for across settled, held, and remaining.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="738" textLength="261" lengthAdjust="spacingAndGlyphs"><tspan fill="#a8b3c2">       0 unresolved requests.</tspan></text>
+<text class="terminal-text" xml:space="preserve" x="24" y="778" textLength="189" lengthAdjust="spacingAndGlyphs"><tspan fill="#7ee787" font-weight="700">INVARIANTS  PASS  6/6</tspan></text>
+</g>
+</svg>

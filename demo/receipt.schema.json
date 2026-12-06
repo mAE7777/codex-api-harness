@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Codex API Harness offline demo receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "steps", "invariants"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "steps": {
+      "type": "array",
+      "minItems": 7,
+      "items": false,
+      "prefixItems": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "policy_review"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["digest", "model", "pool", "wrong_digest_code", "approved"],
+              "properties": {
+                "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "model": {"type": "string"},
+                "pool": {"type": "string"},
+                "wrong_digest_code": {"type": "string"},
+                "approved": {"type": "boolean"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "admit_and_settle"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "reserved_tokens", "actual_tokens", "released_tokens"],
+              "properties": {
+                "status": {"$ref": "#/$defs/status"},
+                "reserved_tokens": {"type": "integer", "minimum": 0},
+                "actual_tokens": {"type": "integer", "minimum": 0},
+                "released_tokens": {"type": "integer", "minimum": 0}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "policy_denials"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["counted", "generation_dispatches", "denials"],
+              "properties": {
+                "counted": {"type": "integer", "minimum": 0},
+                "generation_dispatches": {"type": "integer", "minimum": 0},
+                "denials": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/denial"}}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "concurrent_overspend"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["counted", "generation_dispatches", "denied", "denial_code", "in_flight", "overspend"],
+              "properties": {
+                "counted": {"type": "integer", "minimum": 0},
+                "generation_dispatches": {"type": "integer", "minimum": 0},
+                "denied": {"type": "integer", "minimum": 0},
+                "denial_code": {"type": "string"},
+                "in_flight": {"$ref": "#/$defs/ledgerSnapshot"},
+                "overspend": {"type": "integer", "minimum": 0}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "mid_stream_loss_and_restart"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["event_types", "error_code", "retry_code", "retry_status"],
+              "properties": {
+                "event_types": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}},
+                "error_code": {"type": "string"},
+                "retry_code": {"type": "string"},
+                "retry_status": {"$ref": "#/$defs/status"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "operator_reconcile"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "missing_evidence_rejected",
+                "applied",
+                "replay_applied",
+                "confirmed_input_tokens",
+                "confirmed_output_tokens",
+                "charged_tokens",
+                "released_tokens"
+              ],
+              "properties": {
+                "missing_evidence_rejected": {"type": "boolean"},
+                "applied": {"type": "boolean"},
+                "replay_applied": {"type": "boolean"},
+                "confirmed_input_tokens": {"type": "integer", "minimum": 0},
+                "confirmed_output_tokens": {"type": "integer", "minimum": 0},
+                "charged_tokens": {"type": "integer", "minimum": 0},
+                "released_tokens": {"type": "integer", "minimum": 0}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ledger", "details"],
+          "properties": {
+            "id": {"const": "final_receipt"},
+            "ledger": {"$ref": "#/$defs/ledgerSnapshot"},
+            "details": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["verified"],
+              "properties": {"verified": {"type": "boolean"}}
+            }
+          }
+        }
+      ]
+    },
+    "invariants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "no_overspend",
+        "hold_survived_restart",
+        "reconcile_requires_evidence",
+        "reconcile_idempotent",
+        "zero_unresolved_at_end",
+        "balance_conserved"
+      ],
+      "properties": {
+        "no_overspend": {"type": "boolean"},
+        "hold_survived_restart": {"type": "boolean"},
+        "reconcile_requires_evidence": {"type": "boolean"},
+        "reconcile_idempotent": {"type": "boolean"},
+        "zero_unresolved_at_end": {"type": "boolean"},
+        "balance_conserved": {"type": "boolean"}
+      }
+    }
+  },
+  "$defs": {
+    "ledgerSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "settled", "reserved", "remaining", "unresolved"],
+      "properties": {
+        "limit": {"type": "integer", "minimum": 0},
+        "settled": {"type": "integer", "minimum": 0},
+        "reserved": {"type": "integer", "minimum": 0},
+        "remaining": {"type": "integer", "minimum": 0},
+        "unresolved": {"type": "integer", "minimum": 0}
+      }
+    },
+    "denial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "code", "summary", "next_step"],
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "code": {"type": "string"},
+        "summary": {"type": "string"},
+        "next_step": {"type": "string"}
+      }
+    },
+    "status": {"type": "integer", "minimum": 100, "maximum": 599}
+  }
+}
