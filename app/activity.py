@@ -122,14 +122,19 @@ def session(root,args):
         return
     if options.action=='resolve':
         if not options.reviewed or not re.fullmatch(r'[a-f0-9]{32}',options.operation_id):raise Denied('Review the operation ID and use --reviewed.',code='controls_invalid')
-        if (Path(root)/'team-client.json').exists() or (Path(root)/'team').exists():raise Denied('Use coordinator reconciliation for shared requests.',code='team_request_forbidden')
+        if (Path(root)/'team-client.json').exists():raise Denied('Only the coordinator owner can resolve shared operations.',code='team_request_forbidden')
+        shared=(Path(root)/'team').exists()
         from maintenance import stopped
+        from runtime_controls import undispatched_observations
         with stopped(root):
-            ledger=Ledger(Path(root)/'state')
+            ledger=Ledger(Path(root)/('team/state' if shared else 'state'))
             try:
+                rows=undispatched_observations(ledger,options.operation_id)
+                if not rows:
+                    raise Denied('Only a stopped, undispatched operation can be resolved here. Use reconcile for dispatched requests.',code='controls_invalid')
+                if rows[0][2]=='unsent':
+                    print('Undispatched operation was already resolved.');return
                 with ledger.transaction():
-                    row=ledger.db.execute('SELECT phase,request_id FROM runtime_requests WHERE id=?',(options.operation_id,)).fetchone()
-                    if not row or row[0] not in {'counting','reserved'} or row[1] is not None:raise Denied('Only a stopped, undispatched operation can be resolved here. Use reconcile for dispatched requests.',code='controls_invalid')
                     ledger.db.execute("UPDATE runtime_requests SET phase='unsent',actual_tokens=0,reserved_tokens=0,cost_actual=CASE WHEN counted=1 THEN count_hold ELSE 0 END,completed=? WHERE id=?",(time.time(),options.operation_id))
             finally:ledger.close()
         print('Undispatched operation resolved. No generation usage was refunded; the possible count charge remains.');return

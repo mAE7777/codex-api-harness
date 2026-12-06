@@ -19,7 +19,10 @@ def inspect(root):
         p=load_policy(root)
         read_quota(root/'state',policy_limits(p),policy=p)
         result['verified'] = True
-    except Denied as error: result['state_error'] = error.code or 'quota_state_unavailable'
+    except Denied as error:
+        # Metered history prevents a balance calculation, not receipt review.
+        if error.code=='quota_history_unknown':result['verified']=True
+        else:result['state_error'] = error.code or 'quota_state_unavailable'
     except (PolicyError,OSError):result['state_error']='policy_invalid'
     with readonly_database(root/'state') as db:
         db.execute('BEGIN')
@@ -38,6 +41,9 @@ def template(root, request_id):
                'expected_phase':row['phase'], 'expected_reserved_tokens':row['reserved_tokens'],
                'action':'record_actual', 'actual_tokens':None,
                'evidence':{'kind':'operator_verified_provider_usage', 'reference':'REPLACE_WITH_VERIFIED_EVIDENCE_REFERENCE', 'request_finished':False}}
+    if row['scope']=='openai:metered':
+        receipt['action']='confirm_unused'
+        receipt['evidence']['kind']='operator_verified_no_usage'
     directory = root/'reconciliation'
     if directory.is_symlink(): raise Denied('Unexpected reconciliation directory')
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -83,8 +89,21 @@ def command(root, args):
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument('--template', metavar='REQUEST_ID')
     operation.add_argument('--apply', metavar='PRIVATE_RECEIPT')
+    operation.add_argument('--repair-witness', action='store_true', help='finish a proven SQL commit without changing usage')
+    parser.add_argument('--reviewed', action='store_true', help='approve a stopped-ledger witness repair')
     parser.add_argument('--dry-run', action='store_true', help='inspect only; this is the default')
     parsed = parser.parse_args(args)
+    if parsed.repair_witness:
+        if parsed.dry_run or not parsed.reviewed:raise Denied('Use --repair-witness --reviewed without --dry-run.')
+        root=Path(root)
+        if (root/'team-client.json').exists():raise Denied('Only the coordinator owner can repair its witness.')
+        from maintenance import stopped
+        with stopped(root):
+            ledger=Ledger(root/('team/state' if (root/'team').exists() else 'state'),repair_witness=True)
+            ledger.close()
+        print('Ledger witness verified. No request states, token holds, or spending records were changed.')
+        return {}
+    if parsed.reviewed:raise Denied('--reviewed is only used with --repair-witness.')
     if parsed.dry_run and parsed.apply: raise Denied('--dry-run cannot be combined with --apply')
     if parsed.template:
         if parsed.dry_run: raise Denied('Use --template without --dry-run to create a private review file')
@@ -100,6 +119,8 @@ def command(root, args):
     else:
         print('Reconciliation: read-only; no provider requests or accounting changes.')
         if not result['verified']: print('Ledger verification: unavailable ['+result.get('state_error','quota_state_unavailable')+']; no automatic repair.')
+        if result.get('state_error')=='quota_reconciliation_required':
+            print('If SQL committed before the witness was published, stop the gateway and run codex-api reconcile --repair-witness --reviewed.')
         if not result['requests']: print('No unconfirmed requests.')
         for row in result['requests']:
             print(f"{row['id']} | {row['scope']} | {row['period']} | {row['phase']} | {row['reserved_tokens']:,} tokens held")

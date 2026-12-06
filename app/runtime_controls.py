@@ -44,6 +44,19 @@ def fail(message, code='controls_invalid'):
     raise Denied(message, code=code)
 
 
+def undispatched_observations(ledger, identity=None):
+    if not ledger.db.execute("SELECT 1 FROM sqlite_master WHERE name='runtime_requests'").fetchone():
+        return []
+    sql = """SELECT r.id,r.namespace,r.phase,r.counted FROM runtime_requests r
+             LEFT JOIN operations o ON o.correlation_id=r.id
+             WHERE r.request_id IS NULL AND r.provider_request_id IS NULL
+             AND o.request_id IS NULL AND o.provider_request_id IS NULL
+             AND (o.phase IS NULL OR (o.namespace=r.namespace AND o.phase IN ('admitted','counting','reserved','failed')))"""
+    if identity is not None:
+        return ledger.db.execute(sql+" AND r.id=? AND r.phase IN ('counting','reserved','unsent')",(identity,)).fetchall()
+    return ledger.db.execute(sql+" AND r.phase IN ('counting','reserved') ORDER BY r.created").fetchall()
+
+
 def defaults(policy):
     return {'version':1, 'policy_digest':policy_digest(policy), 'session_tokens':None,
             'session_requests':None, 'consecutive_errors':0, 'minimum_free_bytes':0, 'spending':None}

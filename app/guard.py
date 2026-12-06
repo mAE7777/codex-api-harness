@@ -23,6 +23,7 @@ LOCAL_FUNCTIONS = {"exec_command", "write_stdin", "shell", "shell_command",
 LOCAL_CUSTOM = {"apply_patch", "exec"}
 HARNESS_TOOLS = {'status','fetch','search','extract','files_search'}
 HARNESS_FUNCTIONS = {'mcp__harness__'+name for name in HARNESS_TOOLS}
+UNKNOWN_METERED = "SELECT 1 FROM requests WHERE scope='openai:metered' AND phase NOT IN ('settled','reconciled_unused')"
 ROOT_FIELDS = {"model", "input", "instructions", "tools", "tool_choice",
                "parallel_tool_calls", "reasoning", "text", "include", "store",
                "stream", "service_tier", "max_output_tokens", "temperature",
@@ -128,7 +129,7 @@ def read_quota(root, limits, *, now=None, policy=None):
                 if witness != {'identity':identity, 'sequence':sequence}:
                     if attempt < 3: time.sleep(.01); continue
                     raise Denied('Ledger and witness differ; run codex-api doctor. No quota was reset.', code='quota_reconciliation_required')
-                if db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
+                if db.execute(UNKNOWN_METERED).fetchone():
                     raise Denied('Earlier unclassified usage is unknown; run codex-api reconcile.', code='quota_history_unknown')
                 pools = {g:pool_info(db, g, limits[g], day) for g in limits}
                 for p in pools.values(): p['used_or_reserved'] += p['baseline']
@@ -272,7 +273,7 @@ def normalize(payload, output_cap=4096, *, policy=None):
 
 
 class Ledger:
-    def __init__(self, root, *, initialize=False, clock=time.time):
+    def __init__(self, root, *, initialize=False, clock=time.time, repair_witness=False):
         self.root, self.clock = Path(root), clock
         self.overlap_seconds = UTC_OVERLAP_SECONDS
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -288,16 +289,18 @@ class Ledger:
                 self.lockfile.close()
                 raise Denied("Another gateway or a quota reader owns the ledger")
         self.mutex = threading.RLock()
-        try: self._open(initialize)
+        try: self._open(initialize, repair_witness)
         except Exception:
             self.close()
             raise
         self.last_wall = self.clock()
         self.last_mono = time.monotonic()
 
-    def _open(self, initialize):
+    def _open(self, initialize, repair_witness):
         db = self.root / "usage.sqlite3"
         witness = self.root / "ledger-witness.json"
+        if repair_witness and (self.root.is_symlink() or db.is_symlink() or witness.is_symlink()):
+            raise Denied("Ledger witness repair requires the original local state paths")
         if not db.exists() and not initialize: raise Denied("Missing ledger; explicit initialization required")
         if initialize and (db.exists() or witness.exists()): raise Denied("Initialization cannot reset an existing ledger")
         self.db = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
@@ -316,7 +319,15 @@ class Ledger:
             self.db.execute("INSERT INTO meta VALUES (?,0,1)", (uuid.uuid4().hex,))
             self._write_witness()
         if self.db.execute("PRAGMA integrity_check").fetchone()[0] != "ok": raise Denied("Corrupt quota ledger")
-        if json.loads(witness.read_text()) != self._head(): raise Denied("Ledger/witness mismatch; reconcile before use")
+        recorded = self._read_witness(witness)
+        head = self._head()
+        if recorded != head or type(recorded['sequence']) is not int:
+            if (not repair_witness or recorded != {**head, 'sequence':head['sequence']-1}
+                or type(recorded['sequence']) is not int or not self._prepared_witness(head)):
+                raise Denied("Ledger/witness mismatch; use codex-api reconcile --repair-witness --reviewed or investigate rollback",
+                             code='quota_reconciliation_required')
+            self._write_witness()
+        if repair_witness: return
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='carryovers'").fetchone():
             with self.transaction():
                 self.db.execute("CREATE TABLE carryovers (request_id TEXT, period TEXT, scope TEXT, amount INTEGER NOT NULL, PRIMARY KEY(request_id,period))")
@@ -340,8 +351,34 @@ class Ledger:
         identity, sequence, _ = self.db.execute("SELECT * FROM meta").fetchone()
         return {"identity": identity, "sequence": sequence}
 
+    @staticmethod
+    def _read_witness(path):
+        if path.is_symlink(): return None
+        try: return json.loads(path.read_text())
+        except (OSError, ValueError): return None
+
+    def _prepared_witness(self, head):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='witness_commit'").fetchone():
+            return None
+        row = self.db.execute("SELECT seal FROM witness_commit WHERE id=1").fetchone()
+        if not row or not isinstance(row[0],str) or not re.fullmatch(r'[a-f0-9]{32}',row[0]): return None
+        path = self.root / ('ledger-witness.prepare-' + row[0])
+        prepared = self._read_witness(path)
+        return path if prepared == head and type(prepared['sequence']) is int else None
+
     def _write_witness(self):
-        atomic_json(self.root / "ledger-witness.json", self._head())
+        path = self.root / "ledger-witness.json"
+        head = self._head()
+        prepared = self._prepared_witness(head)
+        if prepared is None:
+            # Only an empty ledger can create its witness without a commit seal.
+            if head['sequence'] != 0: raise Denied('The prepared ledger witness does not match the SQL commit.')
+            atomic_json(path, head)
+        else:
+            os.replace(prepared, path)
+            directory = os.open(self.root, os.O_RDONLY)
+            try: os.fsync(directory)
+            finally: os.close(directory)
 
     @contextlib.contextmanager
     def transaction(self):
@@ -365,7 +402,15 @@ class Ledger:
                 raise
 
     def _commit(self):
+        if getattr(self,'failed',False): raise Denied('Ledger requires reconciliation')
+        # Persist the next witness before committing SQL, but publish it only
+        # after COMMIT. The random seal links it to this transaction, not just
+        # to a sequence number that could have been guessed or rolled back.
+        self.db.execute("CREATE TABLE IF NOT EXISTS witness_commit (id INTEGER PRIMARY KEY, seal TEXT NOT NULL)")
+        seal = uuid.uuid4().hex
+        self.db.execute("INSERT OR REPLACE INTO witness_commit VALUES (1,?)",(seal,))
         self.db.execute("UPDATE meta SET sequence=sequence+1")
+        atomic_json(self.root / ('ledger-witness.prepare-' + seal), self._head())
         self.db.execute("COMMIT")
         try: self._write_witness()
         except Exception:
@@ -523,7 +568,7 @@ class Ledger:
         # The process lease and mutex exclude every other writer, so these reads
         # are consistent; only the first check of a day writes (and witnesses).
         with self.mutex:
-            if self.db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
+            if self.db.execute(UNKNOWN_METERED).fetchone():
                 raise Denied("An earlier trial request has incomplete usage data. Remaining quota cannot be determined safely.", code="quota_history_unknown")
             row = self.db.execute("SELECT ceiling,baseline FROM budgets WHERE scope=? AND period=?", (scope,period)).fetchone()
             if row is None:
@@ -632,7 +677,7 @@ class Ledger:
             self.check_clock()
             if json.loads((self.root/'ledger-witness.json').read_text()) != self._head():
                 raise Denied('The quota ledger cannot be verified',code='quota_reconciliation_required')
-            if self.db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
+            if self.db.execute(UNKNOWN_METERED).fetchone():
                 raise Denied('Earlier usage is unknown',code='quota_history_unknown')
             now=self.clock();day=dt.datetime.fromtimestamp(now,dt.timezone.utc).strftime('%Y-%m-%d')
             pending=[]
@@ -698,8 +743,10 @@ class Ledger:
                 if prior[0] != digest: raise Denied('Conflicting reconciliation; recorded usage was not changed')
                 return {'applied':False, 'request_id':plan['request_id'], 'action':action}
             row = self.db.execute('SELECT scope,period,reserved,phase,created FROM requests WHERE id=?', (plan['request_id'],)).fetchone()
-            if not row or not re.fullmatch(r'openai:[A-Za-z][A-Za-z0-9_-]{0,15}',row[0]) or row[0]=='openai:metered': raise Denied('This receipt requires a classified daily-pool request')
+            if not row or not re.fullmatch(r'openai:[A-Za-z][A-Za-z0-9_-]{0,15}',row[0]): raise Denied('This receipt requires an OpenAI request')
             scope, period, reserved, phase, created = row
+            if scope=='openai:metered' and (phase,reserved,action)!=('unknown',0,'confirm_unused'):
+                raise Denied('Legacy metered reconciliation requires unknown usage, no token reservation and verified no-use evidence.')
             if phase not in {'reserved','unknown','rejected'} or phase != plan['expected_phase'] or reserved != plan['expected_reserved_tokens']:
                 raise Denied('Request state changed; review a new receipt before applying')
             charged = actual if action == 'record_actual' else reserved if action == 'confirm_consumed' else 0
