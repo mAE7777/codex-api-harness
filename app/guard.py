@@ -276,6 +276,7 @@ class Ledger:
     def __init__(self, root, *, initialize=False, clock=time.time, repair_witness=False):
         self.root, self.clock = Path(root), clock
         self.overlap_seconds = UTC_OVERLAP_SECONDS
+        self.clock_failed = self.witness_failed = False
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lockfile = (self.root / "process.lock").open("a+b")
         self.db = None
@@ -402,7 +403,7 @@ class Ledger:
                 raise
 
     def _commit(self):
-        if getattr(self,'failed',False): raise Denied('Ledger requires reconciliation')
+        if self.witness_failed: raise Denied('Ledger requires reconciliation')
         # Persist the next witness before committing SQL, but publish it only
         # after COMMIT. The random seal links it to this transaction, not just
         # to a sequence number that could have been guessed or rolled back.
@@ -415,7 +416,7 @@ class Ledger:
         try: self._write_witness()
         except Exception:
             # All later admissions must fail until the operator repairs the state.
-            self.failed = True
+            self.witness_failed = True
             raise
 
     @contextlib.contextmanager
@@ -514,10 +515,10 @@ class Ledger:
     def check_clock(self):
         now, mono = self.clock(), time.monotonic()
         if abs((now - self.last_wall) - (mono - self.last_mono)) > 5:
-            self.failed = True
+            self.clock_failed = True
             raise Denied("Clock changed or machine resumed; reverify quota")
         self.last_wall, self.last_mono = now, mono
-        if getattr(self, "failed", False): raise Denied("Ledger requires reconciliation")
+        if self.clock_failed or self.witness_failed: raise Denied("Ledger requires reconciliation")
         return dt.datetime.fromtimestamp(now, dt.timezone.utc)
 
     def reserve(self, scope, period, amount, payload):

@@ -159,6 +159,26 @@ class CrashRecovery(unittest.TestCase):
         with self.assertRaisesRegex(Denied, 'Ledger/witness mismatch'):
             reconcile(root, ['--repair-witness', '--reviewed'])
 
+    def test_clock_jump_blocks_admission_but_not_confirmed_settlement(self):
+        with tempfile.TemporaryDirectory() as state:
+            now = [NOON]
+            ledger = Ledger(state, initialize=True, clock=lambda:now[0])
+            try:
+                ledger.pause(False)
+                request = ledger.reserve_daily('B', 1000, 15, PAYLOAD)
+                ledger.dispatch_daily(request)
+                now[0] += 3600
+                with self.assertRaisesRegex(Denied, 'Clock changed'):
+                    ledger.reserve_daily('B', 1000, 15, PAYLOAD)
+                ledger.settle(request, 9)
+                self.assertEqual(ledger.db.execute('SELECT phase,actual FROM requests WHERE id=?',(request,)).fetchone(),
+                                 ('settled', 9))
+                now[0] = NOON
+                with self.assertRaisesRegex(Denied, 'Ledger requires reconciliation'):
+                    ledger.reserve_daily('B', 1000, 15, PAYLOAD)
+            finally:
+                ledger.close()
+
     def test_legacy_metered_dispatch_can_be_reconciled_with_verified_no_usage(self):
         root = self.crash('legacy-metered-send')
         row, = inspect(root)['requests']
