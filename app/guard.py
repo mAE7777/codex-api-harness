@@ -346,19 +346,56 @@ class Ledger:
     @contextlib.contextmanager
     def transaction(self):
         with self.mutex:
+            if self.db.in_transaction:
+                # A step inside batch(): it rolls back alone and commits with the batch.
+                self.db.execute("SAVEPOINT step")
+                try: yield
+                except Exception:
+                    if self.db.in_transaction: self.db.execute("ROLLBACK TO step"); self.db.execute("RELEASE step")
+                    raise
+                self.db.execute("RELEASE step")
+                self.steps += 1
+                return
             self.db.execute("BEGIN IMMEDIATE")
             try:
                 yield
-                self.db.execute("UPDATE meta SET sequence=sequence+1")
-                self.db.execute("COMMIT")
-                try: self._write_witness()
-                except Exception:
-                    # All later admissions must fail until the operator repairs the state.
-                    self.failed = True
-                    raise
+                self._commit()
             except Exception:
                 if self.db.in_transaction: self.db.execute("ROLLBACK")
                 raise
+
+    def _commit(self):
+        self.db.execute("UPDATE meta SET sequence=sequence+1")
+        self.db.execute("COMMIT")
+        try: self._write_witness()
+        except Exception:
+            # All later admissions must fail until the operator repairs the state.
+            self.failed = True
+            raise
+
+    @contextlib.contextmanager
+    def batch(self):
+        """Commit the steps that precede one provider call as one witnessed commit.
+
+        A failed step rolls back alone and earlier steps still commit, as if each
+        had committed separately. Only a crash inside the batch differs, and the
+        caller makes no external call until the batch has committed.
+        """
+        with self.mutex:
+            if self.db.in_transaction:
+                yield
+                return
+            self.db.execute("BEGIN IMMEDIATE")
+            self.steps = 0
+            try: yield
+            finally:
+                try:
+                    if self.db.in_transaction:
+                        if self.steps: self._commit()
+                        else: self.db.execute("ROLLBACK")
+                except Exception:
+                    if self.db.in_transaction: self.db.execute("ROLLBACK")
+                    raise
 
     def configure_budget(self, scope, period, ceiling, baseline=0):
         if not all(type(v) is int and v >= 0 for v in (ceiling, baseline)) or baseline > ceiling:
