@@ -18,6 +18,8 @@ from diagnostics import ERROR_REGISTRY, EXPLANATIONS, ErrorCodeEntry, _build_reg
 from guard import Denied, atomic_json
 from harness_tools import defaults as tool_defaults
 from onboarding import READINESS, configure
+from policy import legacy
+from shared import Team
 from test_install import setup
 
 
@@ -312,7 +314,6 @@ class DiagnosticCLITests(unittest.TestCase):
         self.assertEqual(error.exception.code,2)
 
     def test_policy_check_preserves_field_error_and_registry_guidance(self):
-        from policy import legacy
         draft = self.root/'draft.json'
         policy = legacy()
         policy['defaults']['output_token_cap'] = 0
@@ -564,6 +565,53 @@ class SetupContractTests(unittest.TestCase):
         self.assertEqual([item['id'] for item in drafted['owner_choices']],
                          ['policy_review','credentials_placement','billing_policy','organization_callers'])
         self.assertTrue(all(item['current_value'] is None for item in drafted['owner_choices']))
+
+    def test_coordinator_handover_uses_saved_member_billing_without_opening_project_key(self):
+        self.install()
+        receipt_path = self.home/'verification.json'
+        receipt = json.loads(receipt_path.read_text())
+        receipt['openai']['policy'] = legacy()
+        atomic_json(receipt_path,receipt)
+        team_home = self.home/'team'
+        team = Team.initialize(team_home,'org-FAKE1',0,0,all_traffic=True)
+        try:
+            self.assertEqual(self.contract('next')['next_action']['step_id'],'configure_members')
+            member = team.add_member('review-member','proj_FAKE1',100,100)
+            team.billing('review-member',charges=True)
+        finally: team.close()
+        self.assertEqual(self.contract('next')['next_action']['step_id'],'configure_members')
+        path = Path(member['key_file'])
+        sentinel = 'COORDINATOR_KEY_SENTINEL' * 4
+        path.write_text('OPENAI_API_KEY='+sentinel+'\n')
+
+        def snapshot():
+            return {str(p.relative_to(team_home)):(p.lstat().st_size,p.lstat().st_mtime_ns)
+                    for p in [team_home,*team_home.rglob('*')]}
+
+        def refuse_key_opens(open_file):
+            def guarded(name,*args,**kwargs):
+                if not isinstance(name,int): self.assertNotEqual(Path(name).name,path.name)
+                return open_file(name,*args,**kwargs)
+            return guarded
+
+        before = snapshot()
+        with (patch('os.open',side_effect=refuse_key_opens(os.open)),
+              patch('io.open',side_effect=refuse_key_opens(io.open)),
+              patch('builtins.open',side_effect=refuse_key_opens(open))):
+            plan = self.contract('plan')
+            self.assertEqual((plan['mode'],plan['phase'],plan['next_action']),('team_coordinator','ready',None))
+            self.assertIn('configure_members',plan['progress']['completed_ids'])
+            self.assertEqual(plan['progress']['percent'],100)
+            self.assertNotIn(sentinel,json.dumps(plan))
+            self.assertNotIn('review-member',json.dumps(plan))
+            choices = {choice['id']:choice for choice in plan['owner_choices']}
+            self.assertEqual(choices['billing_policy']['current_value'],'metered')
+            self.assertIn('Ready for coordinator handover.',self.cli('next')[1])
+        self.assertEqual(snapshot(),before)
+        team = Team(team_home)
+        try: team.revoke('review-member')
+        finally: team.close()
+        self.assertEqual(self.contract('next')['next_action']['step_id'],'configure_members')
 
     def test_pending_upgrade_golden(self):
         self.install()

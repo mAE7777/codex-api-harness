@@ -1,5 +1,6 @@
 """Local onboarding commands. No credential values appear in arguments or output."""
 import argparse
+from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 import datetime as dt
 import fcntl
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 import stat
 import sys
 
@@ -26,6 +28,8 @@ TEAM = 'docs/SHARED.md'
 POLICY = 'docs/CONFIGURATION.md#first-setup'
 KEY = 'SETUP.md#personal-mode-credentials-only-now'
 READINESS = ('docker_authenticated','image_built','filesystem_tested','network_tested','host_integrations_absent','codex_protocol_tested')
+MAX_SETUP_MEMBERS = 256
+BLANK_PROJECT_KEY_SIZE = len(b'# Fill locally. Never share the OpenAI key with a member.\nOPENAI_API_KEY=\n')
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,60 @@ def _launcher_matches(home, launcher):
         with os.fdopen(fd,'rb') as source:
             return candidate(os.fstat(fd)) and source.read(len(expected)+1)==expected
     except (OSError,RuntimeError): return False
+
+
+def _private_setup_directory(path):
+    info = path.lstat()
+    return stat.S_ISDIR(info.st_mode) and info.st_uid==os.getuid() and not info.st_mode&0o077
+
+
+def _coordinator_member_rows(team):
+    state = team/'state'
+    if not _private_setup_directory(team) or not _private_setup_directory(state): return []
+    fd = os.open(state/'process.lock',os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_SH | fcntl.LOCK_NB)
+        db_path = state/'usage.sqlite3'
+        if _kind(db_path)!='file' or any(_kind(state/('usage.sqlite3'+ext))!='missing' for ext in ('-wal','-journal')):
+            return []
+        with closing(sqlite3.connect(db_path.as_uri()+'?mode=ro&immutable=1',uri=True)) as db:
+            return db.execute('SELECT team_members.id, team_projects.id FROM team_members '
+                              'LEFT JOIN team_projects ON team_projects.id=team_members.project '
+                              'WHERE active=1 AND EXISTS (SELECT 1 FROM team_config) '
+                              'LIMIT ?', (MAX_SETUP_MEMBERS+1,)).fetchall()
+    finally: os.close(fd)
+
+
+def _coordinator_setup(team):
+    billing_policies = set()
+    credentials_placed = True
+    try:
+        members = _coordinator_member_rows(team)
+        if not 0<len(members)<=MAX_SETUP_MEMBERS: return False,None
+        if not all(_private_setup_directory(team/name) for name in ('members','projects')): return False,None
+        for member,project in members:
+            if not isinstance(member,str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}',member): return False,None
+            if not isinstance(project,str) or not re.fullmatch(r'proj_[A-Za-z0-9_-]{4,100}',project): return False,None
+            member_dir = team/'members'/member
+            project_dir = team/'projects'/project
+            if not _private_setup_directory(member_dir) or not _private_setup_directory(project_dir): return False,None
+            fd = os.open(member_dir,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try: receipt = _setup_metadata(fd,'verification.json')
+            finally: os.close(fd)
+            profile = receipt.get('openai') if receipt else None
+            if not isinstance(profile,dict) or profile.get('enabled') is not True or profile.get('quota_guard') is not True or profile.get('project_id')!=project:
+                return False,None
+            billing = profile.get('billing_policy')
+            if billing not in ('free_only','metered'): return False,None
+            billing_policies.add(billing)
+            try: info = (project_dir/'openai-key.env').lstat()
+            except FileNotFoundError: credentials_placed = False
+            else:
+                credentials_placed &= (stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_uid==os.getuid()
+                                       and not info.st_mode&0o077 and info.st_size not in (0,BLANK_PROJECT_KEY_SIZE)
+                                       and info.st_size>len(b'OPENAI_API_KEY=\n'))
+    except (OSError,sqlite3.Error): return False,None
+    return credentials_placed,next(iter(billing_policies)) if len(billing_policies)==1 else 'per_member'
 
 
 def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=None):
@@ -232,10 +290,11 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              reason='policy_invalid' if not reviewed and draft_kind not in {'missing','file'} else None)
         check_policy = (cli,'policy','check',str(draft)) if has_draft and not reviewed else None
 
-    def billing_choice(current=None):
+    def billing_choice(current=None, *, coordinator=False):
+        extra = (('per_member','Choose separately by member','Keep each project on its own reviewed billing setting.'),) if coordinator else ()
         return choice('billing_policy','May API requests incur charges?',BILLING,(
             ('free_only','Free-only','Leave requests blocked while complimentary counting or inference is unverified.'),
-            ('metered','Explicitly allow API charges','Keep token protection; this is not a dollar spending cap.')),current)
+            ('metered','Explicitly allow API charges','Keep token protection; this is not a dollar spending cap.'))+extra,current)
 
     def credentials_choice(docs, current=None):
         return choice('credentials_placement','Can the owner fill the private project key file locally?',docs,(
@@ -269,6 +328,7 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         step('join_team','Join the reviewed coordinator','Inspect the private invitation with team join --inspect, then join with the exact reviewed policy digest.',
              TEAM,done=joined=='file',required=(invitation,))
     elif selected=='team_coordinator':
+        credentials_placed, member_billing = _coordinator_setup(home/'team') if team=='directory' else (False,None)
         traffic = choice('coordinator_traffic','Will every caller sharing these allowance pools use this coordinator?',TEAM,(
             ('coordinate_all','Coordinate all callers','Use one ledger and include all earlier organization usage in each baseline.'),
             ('defer','Leave the coordinator uninitialized','Do not assume separate projects have separate quotas.')),
@@ -278,10 +338,12 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              TEAM,done=team=='directory',required=(review,traffic),args=check_policy)
         credential = choice('credentials_placement','Can each project owner fill the private key file locally on the coordinator?',TEAM,(
             ('fill_locally','Fill the per-project private file','Use the path returned by team member add; never send the key to members or chat.'),
-            ('defer','Leave the project unconfigured','Do not enable the project until its owner supplies a restricted key locally.')))
+            ('defer','Leave the project unconfigured','Do not enable the project until its owner supplies a restricted key locally.')),
+            'fill_locally' if credentials_placed else None)
         step('configure_members','Review coordinator members',
-             'Verify coordinator state and review member allocations and billing. Each owner fills the project key path returned by team member add, locally on the coordinator.',
-             TEAM,required=(credential,billing_choice()),args=(cli,'team','status'))
+             'Review saved member allocations and billing while the coordinator is stopped. Each owner fills the project key path returned by team member add, locally on the coordinator.',
+             TEAM,done=credentials_placed and member_billing is not None,
+             required=(credential,billing_choice(member_billing,coordinator=True)),args=(cli,'team','status'))
 
     if selected in SETUP_MODES:
         sandbox = () if selected=='team_coordinator' else (choice('sandbox_preparation',
@@ -329,7 +391,9 @@ def format_setup_next(payload):
     progress = payload['progress']
     lines = [f"Setup {payload['phase']} ({payload['mode']}): {progress['completed_steps']}/{progress['total_steps']} steps complete."]
     action = payload['next_action']
-    if action is None:
+    if action is None and payload['mode']=='team_coordinator':
+        lines.append('Ready for coordinator handover. Review team status and use a separate joined client; key validity and free eligibility were not verified.')
+    elif action is None:
         lines.append('Ready for local handover. Run codex-api doctor and usage; no provider access or free eligibility was verified.')
     else:
         lines.extend(('Next: '+action['title'], '  '+action['summary']))
