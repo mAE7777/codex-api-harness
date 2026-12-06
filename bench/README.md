@@ -36,3 +36,21 @@ The benchmark checks HTTP status and response bodies. It also checks provider ca
 A separate Linux `strace -f -w -c` run observed 6,303 `fsync` calls for 520 ledger cycles including warmup. A separate trace of the HTTP trial observed 1,157 `fsync` calls for 25 gateway requests and 25 direct requests. Thread waits also dominated the selected syscall totals. Those totals include parallel waits, so they do not divide wall time into I/O and scheduling. The one-thread and four-thread throughput ranges overlap. The run does not establish a throughput gain from adding threads.
 
 The baseline measures a fresh, small ledger and synthetic loopback traffic. Disk latency, ledger size, and scheduler noise can change the result. The run does not include TLS, WAN transport, inference, streaming, or Docker Sandboxes. Do not treat the VM numbers as a macOS capacity estimate or a latency target.
+
+## Admission commit budget
+
+Each witnessed ledger commit costs one WAL `fdatasync` and two witness `fsync` calls, for the replacement file and its directory. The report counts commits for the timed work: `ledger_commits_per_cycle` for the serial ledger trial and `gateway_commits_per_request` for gateway requests.
+
+The gateway now commits once before each provider call and once at settlement, instead of once for every ledger step. A step that fails rolls back alone, and earlier steps still commit. The daily-pool check writes only when it creates that day's budget. The [admission crash tests](../tests/test_admission_crash.py) stop the process at each commit point and reopen the ledger.
+
+Three alternating default runs per side on a 2-vCPU Ubuntu VM (ext4, Python 3.12). Each value is the median across five trials. The table lists the three run medians. All runs had zero errors and verified work.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Commits per gateway request | 15 | 4 |
+| Commits per ledger cycle | 4 | 3 |
+| Gateway added p50 (ms) | 22.20, 22.60, 22.18 | 11.37, 11.18, 11.31 |
+| Gateway added p99 (ms) | 35.33, 33.55, 39.69 | 21.46, 20.33, 23.01 |
+| Reserve, dispatch, settle p50 (ms) | 2.52, 2.59, 2.66 | 2.17, 2.03, 1.69 |
+
+`strace -f -c` for 26 gateway requests counted 1,202 `fsync`/`fdatasync` calls before and 344 after. For 101 ledger cycles it counted 1,239 before and 939 after. The remaining gateway overhead is mostly loopback HTTP handling, the count round trip, and four commits. Reserve, dispatch, settle p50 moved by less than its trial range, so treat that row as within noise.
