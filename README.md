@@ -1,83 +1,86 @@
 # Codex API Harness
 
-Use Codex CLI with your own OpenAI API key, access to one project folder, and a daily token budget. Docker Sandboxes isolates the API environment from your subscription Codex setup.
+Run the native Codex CLI in one isolated project and reserve its API token budget before generation.
 
-macOS on Apple Silicon · Docker Sandboxes 0.49.1 · Python 3.11.8+
+## Try it without credentials
 
-## Set up with Codex or ChatGPT Work
-
-Open this repository in a local session and say:
-
-> Read SETUP.md and set this up for me. Inspect my environment first, recommend suitable defaults, and ask for the choices you need. Use my models, limits, and account permissions. Keep credentials out of chat and leave my existing Codex setup alone.
-
-The agent inspects your machine, helps you choose one project and a model policy, and creates a private credential file. It verifies the sandbox with a fake provider. Setup needs local access to the target Mac. A cloud-only session cannot install it there.
-
-New installations have no selected models or assumed allowance. The setup draft recommends Standard, medium reasoning, a 5% safety margin, and a daily 90% warning per pool. Review its example model and budget for your account. The original five-model setup is an optional `legacy-five` preset.
-
-Follow [SETUP.md](SETUP.md) for installation or [Configuration](docs/CONFIGURATION.md) for models, budgets, and speed tiers.
-
-## Use it
-
-Enter the project folder you selected during setup. For example:
+From this checkout, run the 30-second demo with Python 3.11.8 or later. It uses a fake provider on loopback and needs no API key, Codex login, or Docker Sandboxes.
 
 ```sh
-cd ~/Projects/codex-workspace
-codex-api
+python3 demo/run.py
 ```
 
-No subscription login is needed. `/model` lists only approved models. Supported reasoning and appearance preferences remain saved. Use `codex-api resume --last` to resume an API session. Ctrl+C cancels a task. When idle, Ctrl+C or `/quit` exits and stops the dedicated gateway and sandbox.
+![Offline terminal demo showing settlement, a denied request, concurrent admission, an uncertain hold, and operator reconciliation](demo/demo.svg)
 
-Check the remaining budget with `codex-api usage`, or `!codex-api usage` inside Codex. The command makes no provider call. For an approved 100,000-token daily budget with a 5% margin:
+## Why reserve before generation?
 
-```text
-Daily (Selected models): 95,000 / 95,000 tokens remaining
+One coding task can make several model requests. If two requests read the same remaining balance, a usage report cannot stop them from spending it twice. If the connection drops after dispatch, the missing response does not prove the provider did no work.
+
+The gateway counts input and reserves that count plus the permitted maximum output before it sends a guarded generation request. It settles the reservation against verified terminal usage. If usage is uncertain, the hold survives restarts and UTC rollover until the operator reconciles it.
+
+[LiteLLM already documents budget reservation](https://docs.litellm.ai/docs/proxy/budget_reservation). This project combines it with the native Codex CLI, a reviewed model and quota policy, a separate sandbox, and explicit recovery of uncertain usage. The [design case study](docs/DESIGN.md) traces the state machine and explains its tradeoffs.
+
+## How it works
+
+```mermaid
+flowchart LR
+	Project["Selected project (live mount)"]
+	subgraph Guest["Docker Sandboxes VM"]
+		Codex["Native Codex CLI"]
+	end
+	subgraph Host["Owner's Mac"]
+		Gateway["Authenticated gateway"]
+		Policy["Reviewed policy"]
+		Ledger["SQLite ledger and witness"]
+		Key["OpenAI API key"]
+	end
+	OpenAI["OpenAI Responses API"]
+	Project --- Codex
+	Codex -->|"Scoped credential"| Gateway
+	Policy --> Gateway
+	Key --> Gateway
+	Gateway <-->|"Reserve, settle, or hold"| Ledger
+	Gateway -->|"Count, then generate if admitted"| OpenAI
 ```
 
-The first number is the remaining capacity. The second is the ceiling after the margin. Output has one English line per pool. Existing A/B installations keep two lines.
+Optional [shared mode](docs/SHARED.md) uses one owner-run coordinator to enforce organization, project, and member allocations.
 
-Budgets reset at 00:00 UTC and do not accumulate. Uncertain requests and usage near midnight can reduce the next day's balance. `codex-api usage --json` shows the accounting date, reset time, baseline, and reservations.
+## What you can verify
 
-Use `codex-api report` for request phases, input/cache/output details and an explanation of held tokens. Optional [request controls](docs/REQUEST_CONTROLS.md) add reviewed run limits, repeated-error pauses, a host-storage floor and USD budgets. They preserve current settings and make no automatic billing or permission changes. Reports leave the normal usage display unchanged.
+| Evidence | Observed result and scope |
+| --- | --- |
+| [Offline demo](demo/demo.svg) | 7 steps, 6/6 invariants. Two competing requests count, but only one reaches generation. A later hold survives a restart and is reconciled. |
+| [Accounting scorecard](evals/README.md) | 10/10 cases and 82/82 effect checks with a fake provider. Run `python3 -m evals` to reproduce. |
+| [Performance baseline](bench/baseline-ubuntu-x86_64-xeon.json) | 28.30 ms p50 and 99.23 ms p99 gateway-added latency on an 8-vCPU Ubuntu VM. Five trials used 60 timed requests per HTTP path per trial. See the [benchmark method](bench/README.md). |
+| [Admission batching](bench/README.md#admission-commit-budget) | 15 to 4 witnessed commits per gateway request. Median gateway-added p50 fell from 22.2 to 11.3 ms and p99 from 35.3 to 21.5 ms across three alternating runs per version on a 2-vCPU Ubuntu VM. |
+| [Release manifest](scripts/release_manifest.py) | Run `python3 scripts/release_manifest.py` to emit source hashes, runtime pins, policy schema, and rollback limits for this checkout. The manifest records test inventory, not pass results. |
 
-## Included controls
+The demo, evaluations, and benchmarks use fake providers. The latency figures exclude inference, wide-area network traffic, and Docker Sandboxes. The [native verification record](docs/VERIFICATION.md) covers release 0.5.0 on the supported Mac, not this integration.
 
-- One reviewed policy sets models, quota pools, limits, reasoning, output caps, warnings, and a fixed service tier. Standard, Fast, Flex, and Ultrafast require compatible models and account permissions. Automatic tier selection and paid fallback are disabled.
-- Provider keys stay on the host. The API environment has its own `CODEX_HOME` and authenticated gateway. It inherits no subscription login or host credentials.
-- The gateway counts input and reserves input plus maximum output before generation. It settles confirmed usage afterward. Uncertain usage retains its reservation across restarts and UTC rollover.
-- Local shell, patches, and pinned Playwright CLI are available. Runtime dependency downloads permit HTTPS GET and HEAD only to approved npm and PyPI hosts.
-- Bundled [free tools](docs/TOOLS.md) provide bounded file search, approved-host HTTPS reading and optional verified Tavily/Exa/Brave search. A fixed in-sandbox MCP exposes the reviewed tools. Unknown free evidence stops requests; no paid fallback.
-- OpenAI hosted search, execution, remote MCP, storage, and unknown tool types are blocked. Image/video generation and voice remain disabled; [media research](docs/MEDIA.md) separates local candidates from billed services.
+## What it does not guarantee
 
-Optional [shared mode](docs/SHARED.md) adds one coordinator on the owner's Mac with organization, project, and member allocations. [Reviewed skills](docs/EXTENSIONS.md) use immutable snapshots and exact approval digests. Arbitrary MCP servers, native plugins and plugin hooks remain disabled.
+- A token budget does not make OpenAI free or cap your provider bill. New installations block requests until you review eligibility or explicitly allow metered access. The count call can incur charges with metered access. There is no automatic paid fallback.
+- The gateway controls only requests that pass through it. A separate API key or Playground request can bypass its accounting.
+- The project and its Git history are readable inside the sandbox. Edits and deletions affect the original. Keep secrets outside the mount. File masks are not continuous secret filtering, and the sandbox does not protect against a compromised host or hostile guest root.
 
-## Costs and limits
+See [billing, files, and network boundaries](docs/BOUNDARIES.md) before enabling provider access.
 
-A token budget does not guarantee free API use or cap dollar spending. New installations default to free-only and block requests while complimentary eligibility is unverified. Standard does not mean free. Setup never changes payment, recharge, billing limits, or data sharing. Read [billing and accounting](docs/BOUNDARIES.md#billing-and-accounting) before enabling requests.
+## Install on a supported Mac
 
-The project is mounted live. Edits and deletions affect the original files. Keep real secrets outside it. Sensitive-path masks cannot protect a matching file created after a long-running process starts. They also do not remove secrets from Git history or renamed copies. See [files and processes](docs/BOUNDARIES.md#files-and-processes).
+The native setup requires macOS on Apple Silicon, Docker Sandboxes 0.49.1, and Python 3.11.8 or later. [SETUP.md](SETUP.md) guides you or a local agent through inspecting the machine, choosing a project, and reviewing models and budgets. Fill the private key file on the Mac, not in chat. Setup verifies the sandbox with a fake provider and leaves subscription Codex separate.
 
-Docker has machine-wide settings. Setup stops on conflicts. It changes those settings only with an informed choice on a fresh sandbox host. Removal leaves other sandboxes and your project in place.
+## Use and recover
 
-Shared mode requires every organization caller to use the coordinator. It cannot control unrelated keys or Playground traffic. The coordinator owner can see forwarded requests and must keep the Mac awake and reachable. Search adapters require separate account verification and stay disabled in shared mode.
+From the project you selected during setup, run `codex-api`. Use `codex-api resume --last` to resume an API session. No subscription login is required.
 
-## Diagnose, update, or remove
+| To | Run on the host |
+| --- | --- |
+| Check the gateway and budget | `codex-api status` |
+| Read the remaining tokens by pool | `codex-api usage` |
+| See confirmed and held usage | `codex-api report` |
+| Inspect an uncertain request before retrying | `codex-api reconcile` |
+| Diagnose local readiness | `codex-api doctor` |
 
-```sh
-codex-api tools status           # tool readiness; no provider call
-codex-api doctor                 # local checks; no provider call
-codex-api policy show            # models, limits, and selected tier
-codex-api explain CODE           # reason and next step for a rejection
-codex-api reconcile              # inspect uncertain usage
-codex-api session handoff        # local recovery summary; no model call
-codex-api session native         # API session IDs; no index repair
-codex-api stop                   # stop after the original terminal disappears
-codex-api retire                 # remove the owned sandbox and archive private state
-```
+The daily balance resets at 00:00 UTC. Uncertain holds and usage near midnight can reduce the next day's balance. See [operations](docs/OPERATIONS.md) for reconciliation and key rotation, [configuration](docs/CONFIGURATION.md) for models and budgets, and [updates](docs/UPDATES.md) for state-preserving upgrades and rollback.
 
-[Operations](docs/OPERATIONS.md) covers recovery, key rotation, protected paths, and removal. [Updates](docs/UPDATES.md) preserves current credentials and usage through reviewed code changes. Policy changes require a stopped session. An initialized coordinator permits allocation changes, but whole-policy replacement is not supported in this release.
-
-Optional output filtering retains a bounded private original and the command exit status. Explicit file checkpoints support reviewed undo without changing Git history. Neither is enabled as a background workspace copier. See [request controls](docs/REQUEST_CONTROLS.md) for their commands and limits.
-
-[Capability reference](docs/CAPABILITIES.md) · [Release verification](docs/VERIFICATION.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
-
-MIT licensed. Downloaded tools retain their own licenses and terms. Not affiliated with OpenAI or Docker.
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE). Not affiliated with OpenAI or Docker.

@@ -11,9 +11,10 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_DIRS = ('app', 'scripts', 'kit', 'evals', 'benchmarks')
+EVIDENCE_DIRS = {'evals': 'evals', 'benchmarks': 'bench', 'demo': 'demo'}
+SOURCE_DIRS = ('app', 'scripts', 'kit', *EVIDENCE_DIRS.values())
 CODE_ROOT_FILES = (Path('setup.py'), Path('pyproject.toml'))
-sys.path[:0] = [str(ROOT/'app'), str(ROOT/'tests')]
+sys.path[:0] = [str(ROOT/'app'), str(ROOT/'tests'), str(ROOT)]
 
 import policy
 import releases
@@ -76,9 +77,9 @@ def manifest():
     if loader.errors:
         raise ValueError('Could not discover portable tests:\n'+'\n'.join(loader.errors))
     evidence = {'tests': {'command': 'python3 scripts/check.py', 'discovered': suite.countTestCases(), 'status': 'not_run'}}
-    for directory in ('evals', 'benchmarks'):
+    for name, directory in EVIDENCE_DIRS.items():
         sources = [path.as_posix() for path in paths if path.parts[0] == directory]
-        evidence[directory] = {'status': 'not_run', 'sources': sources} if sources else {'status': 'none'}
+        evidence[name] = {'status': 'not_run', 'sources': sources} if sources else {'status': 'none'}
     return {
         'manifest_schema_version': 1,
         'version': pins['VERSION'],

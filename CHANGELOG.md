@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 (Unreleased)
+
+- Add an offline demo with a fake provider, a versioned receipt, and a terminal transcript that shows admission, settlement, and recovery after a restart.
+- Add accounting evaluations, crash tests, and repeatable loopback benchmarks. Batch personal gateway ledger writes without moving provider calls or terminal success ahead of their commits.
+- Add Python project metadata, Linux and macOS CI checks, and a reproducible release manifest with source hashes, tool pins, and rollback limits.
+- Rewrite the README around the demo and measured results. Add a design case study and check that the docs cover every host command.
+- Restore the missing 0.5.0 heading so that the changelog matches the installer version. Keep the separate 0.4.0 entry.
+
+## 0.5.0
+
+- Bundle a reviewed Codex MCP for local file search, approved-host HTTPS reads, and optional free search adapters.
+- Record separate tool usage and expose readiness without granting provider access. Keep hosted OpenAI tools disabled.
+
 ## 0.4.0
 
 - Add content-free request reports with pool decomposition, input/cache/output/reasoning details, run IDs and recovery guidance. Normal usage output is unchanged.

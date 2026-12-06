@@ -8,8 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMAND_MENTION = re.compile(r'(?:`|^[ \t]*(?:\$ +)?)!?codex-api(?:-client)?[ \t]+([a-z][a-z0-9-]*)\b', re.MULTILINE)
 # The host launcher forwards this native Codex command through "start".
 FORWARDED = {'resume'}
-# The docs show bare startup; explicit start, help and status examples are missing on main.
-MISSING_EXAMPLES = {'help', 'start', 'status'}
+MISSING_EXAMPLES = set()
 
 
 @unittest.skipIf(sys.flags.isolated and not (ROOT/'scripts/check_public.py').exists(),

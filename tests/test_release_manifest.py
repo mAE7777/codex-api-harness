@@ -26,9 +26,7 @@ class ReleaseManifestTests(unittest.TestCase):
         runtime_version = _metadata(ROOT)['VERSION']
         self.assertEqual(package_version, runtime_version)
         documented_version = re.search(r'^## (\d+\.\d+\.\d+)\s*$', (ROOT/'CHANGELOG.md').read_text(), re.MULTILINE)[1]
-        # main @ bfeaae6 already ships 0.5.0 without a changelog entry.
-        if (runtime_version, documented_version) != ('0.5.0', '0.4.0'):
-            self.assertEqual(documented_version, runtime_version, 'Add the latest release to CHANGELOG.md')
+        self.assertEqual(documented_version, runtime_version, 'Add the latest release to CHANGELOG.md')
 
     def test_cli_reproduces_manifest_in_export_and_detects_kit_changes(self):
         def run(root, *args):
@@ -38,7 +36,7 @@ class ReleaseManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             export = Path(tmp)/'export'
             export.mkdir()
-            for directory in ('app', 'scripts', 'kit', 'tests'):
+            for directory in ('app', 'scripts', 'kit', 'tests', 'evals', 'bench', 'demo'):
                 shutil.copytree(ROOT/directory, export/directory, ignore=shutil.ignore_patterns('__pycache__'))
             for filename in ('setup.py', 'pyproject.toml'):
                 shutil.copyfile(ROOT/filename, export/filename)
@@ -55,6 +53,11 @@ class ReleaseManifestTests(unittest.TestCase):
             self.assertEqual(before['version'], _metadata(ROOT)['VERSION'])
             self.assertEqual(before['evidence']['tests']['status'], 'not_run')
             self.assertGreater(before['evidence']['tests']['discovered'], 0)
+            for name, path in [('evals', 'evals/cases.json'),
+                               ('benchmarks', 'bench/baseline-ubuntu-x86_64-xeon.json'),
+                               ('demo', 'demo/demo.svg')]:
+                self.assertEqual(before['evidence'][name]['status'], 'not_run')
+                self.assertIn(path, before['evidence'][name]['sources'])
 
             relative = 'kit/entrypoint.sh'
             guest = export/relative

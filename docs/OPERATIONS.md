@@ -6,7 +6,9 @@ For request-level usage, run budgets, error pauses, storage checks, API session 
 
 | Need | Command |
 |---|---|
-| Start | `codex-api` |
+| List commands | `codex-api help` |
+| Start from the selected project | `codex-api start` or `codex-api` |
+| Check the local environment and budget | `codex-api status` |
 | Resume last API session | `codex-api resume --last` |
 | Remaining tokens per pool | `codex-api usage` or `!codex-api usage` inside Codex |
 | Machine-readable usage | `codex-api usage --json` |

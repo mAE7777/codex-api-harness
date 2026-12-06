@@ -44,11 +44,12 @@ The project and its Git history are readable inside the guest. Edits and deletio
 
 ## Evidence
 
-These links are placeholders for pending evidence. See [release verification](VERIFICATION.md) for the current record and its limits.
-
-| Artifact | Evidence to attach |
+| Artifact | Result and scope |
 | --- | --- |
-| [Offline demo](../demo/) | Pending. A fake-provider run that shows a settlement, a refusal, and an unresolved hold followed by reconciliation. |
-| [Evaluations](../evals/) | Pending. Expected and observed outcomes for denied dispatch, terminal failure, concurrent admission, and recovery. |
-| [Benchmarks](../bench/) | Pending. Workload, concurrency, environment, and latency split between the gateway and fake provider. |
-| [Release manifest](../release-manifest.json) | Pending. Source and runtime versions, compatibility, and evidence for the exact release. |
+| [Offline demo](../demo/) | Run `python3 demo/run.py`. The [recorded run](../demo/demo.svg) checks 6/6 invariants. The 40-token hold survives a restart and blocks a retry before reconciliation. |
+| [Accounting evaluations](../evals/) | `python3 -m evals` checks 10/10 cases and 82/82 effects with a fake provider. The scorecard covers cancellation, missing usage, contention, UTC rollover, and policy mismatch. |
+| [Performance baseline](../bench/baseline-ubuntu-x86_64-xeon.json) | 28.30 ms p50 and 99.23 ms p99 gateway-added latency in a five-trial loopback test on an 8-vCPU Ubuntu VM. See the [benchmark method](../bench/README.md). |
+| [Admission batching](../bench/README.md#admission-commit-budget) | 15 to 4 witnessed commits per request. Median gateway-added p50 fell from 22.2 to 11.3 ms and p99 from 35.3 to 21.5 ms across three alternating runs per version on a 2-vCPU Ubuntu VM. |
+| [Release manifest](../scripts/release_manifest.py) | `python3 scripts/release_manifest.py` emits source hashes, runtime pins, policy schema, and rollback limits. It counts tests without running them. |
+
+The benchmarks do not measure real provider or sandbox latency. The [native verification record](VERIFICATION.md) applies to release 0.5.0.
