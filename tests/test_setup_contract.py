@@ -699,7 +699,7 @@ class SetupContractTests(unittest.TestCase):
                 self.assertIsNone(result['next_action']['command'])
         self.assertTrue(self.contract('next','--workspace',str(self.project))['resumable'])
 
-    def test_interrupted_first_account_render_recommends_prepare_not_rebinding(self):
+    def test_interrupted_first_account_render_requires_sandbox_approval_not_rebinding(self):
         self.install()
         (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
         args=['--organization','org-FAKE1','--project','proj_FAKE1','--exclusive-organization',
@@ -713,6 +713,10 @@ class SetupContractTests(unittest.TestCase):
             configure(self.home,args)
         result=self.contract('next')
         self.assertEqual(result['next_action']['step_id'],'recover_policy_render')
+        self.assertTrue(result['next_action']['owner_action'])
+        self.assertEqual(result['next_action']['required_choices'],['sandbox_preparation'])
+        self.assertEqual([choice['id'] for choice in result['owner_choices']],['sandbox_preparation'])
+        self.assertIn('mount the bound workspace',result['owner_choices'][0]['options'][0]['consequence'])
         self.assertEqual(result['next_action']['command'],shlex.join([str(self.home/'bin/codex-api'),'prepare']))
         from configuration import refresh_guest
         refresh_guest(self.home)

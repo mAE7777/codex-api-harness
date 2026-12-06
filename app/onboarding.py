@@ -255,6 +255,13 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
         steps.append(SetupStep(identity,title,status,any(not choices[key].resolved for key in required),summary,
             shlex.join(args) if args else None,required,(reason,) if reason else (),docs))
 
+    def sandbox_choice(current=None):
+        return choice('sandbox_preparation',
+            'May setup build and verify the dedicated sandbox with the current host policy?',PREPARE,(
+                ('prepare','Prepare with existing host policy','Build pinned tools, mount the bound workspace and run local checks; no provider request or shared host policy change.'),
+                ('defer','Pause for host policy review','Require separate owner consent before changing shared Docker settings.')),
+            current)
+
     if workspace_mismatch:
         step('review_workspace','Review the workspace binding',
              'The requested workspace does not match a readable saved binding. Use the original project or review a separate installation; nothing was changed.',
@@ -283,8 +290,8 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
     elif render_pending!='missing':
         if render_pending=='file':
             step('recover_policy_render','Finish rendering the saved policy',
-                 'With the environment stopped, run prepare to resume rendering. Preserve the journal and account binding; do not configure again.',
-                 PREPARE,args=(cli,'prepare'))
+                 'With the environment stopped, run prepare only after the owner approves sandbox preparation. Preserve the journal and account binding; do not configure again.',
+                 PREPARE,required=(sandbox_choice(),),args=(cli,'prepare'))
         else:
             step('recover_policy_render','Review the interrupted policy rendering',
                  'The rendering journal is unsafe. Preserve it and inspect locally; do not configure again.',
@@ -395,11 +402,8 @@ def evaluate_setup_contract(home, launcher, *, command, mode=None, host_context=
              required=(credential,billing_choice(member_billing,coordinator=True)),args=(cli,'team','status'))
 
     if not legacy_setup and selected in SETUP_MODES:
-        sandbox = () if selected=='team_coordinator' else (choice('sandbox_preparation',
-            'May setup build and verify the dedicated sandbox with the current host policy?',PREPARE,(
-                ('prepare','Prepare with existing host policy','Build pinned tools and run local checks; no provider request or shared host policy change.'),
-                ('defer','Pause for host policy review','Require separate owner consent before changing shared Docker settings.')),
-            'prepare' if prepared else None),)
+        sandbox = () if selected=='team_coordinator' else (
+            'sandbox_preparation' if 'sandbox_preparation' in choices else sandbox_choice('prepare' if prepared else None),)
         step('prepare_sandbox','Prepare and verify the sandbox',
              'Run local isolation and protocol acceptance. If Docker host settings conflict, review them before any shared change.',
              PREPARE,done=prepared and bool(sandbox),required=sandbox,skipped=not sandbox,args=(cli,'prepare') if sandbox else None)
