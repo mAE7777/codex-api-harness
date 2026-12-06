@@ -4,7 +4,7 @@ import datetime as dt
 import hashlib
 import http.client
 from email.utils import formatdate
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 import socket
 import sys
@@ -12,7 +12,7 @@ import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
-from gateway import Broker
+from gateway import Broker, LoopbackHTTPServer
 from guard import Ledger, atomic_json, canonical
 from runtime_controls import defaults, ensure_schema
 
@@ -90,7 +90,7 @@ class Provider:
                 self.end_headers()
                 self.wfile.write(body)
 
-        with serving(ThreadingHTTPServer(("127.0.0.1", 0), Handler)) as self.port:
+        with serving(LoopbackHTTPServer(("127.0.0.1", 0), Handler)) as self.port:
             yield self
 
     def transport(self, host, path, body, _headers):

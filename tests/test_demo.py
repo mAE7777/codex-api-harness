@@ -25,6 +25,10 @@ class DemoReceiptTests(unittest.TestCase):
         cls.receipt = run_demo()
         cls.steps = {step.id:step for step in cls.receipt.steps}
 
+    def test_demo_does_not_reverse_resolve_listener_addresses(self):
+        with patch('socket.getfqdn', side_effect=AssertionError('No loopback hostname lookup')):
+            self.assertTrue(all(run_demo().invariants.values()))
+
     def test_receipt_balances_and_invariants(self):
         self.assertEqual(self.receipt.invariants, {
             'balance_conserved':True, 'hold_survived_restart':True, 'no_overspend':True,

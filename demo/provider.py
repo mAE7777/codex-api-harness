@@ -2,11 +2,13 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import socket
 import threading
 from typing import Literal
+
+from gateway import LoopbackHTTPServer
 
 LOOPBACK = '127.0.0.1'
 TIMEOUT = 10
@@ -114,7 +116,7 @@ class ScriptedProvider:
                     provider._evidence[request_id] = ProviderEvidence(request_id,script.input_tokens,script.output_tokens)
                 self.connection.shutdown(socket.SHUT_WR)
 
-        self.server = ThreadingHTTPServer((LOOPBACK, 0), Handler)
+        self.server = LoopbackHTTPServer((LOOPBACK, 0), Handler)
 
     @property
     def transport(self):

@@ -14,6 +14,7 @@ import re
 import select
 from pathlib import Path
 import socket
+from socketserver import TCPServer
 import ssl
 import signal
 import threading
@@ -485,6 +486,13 @@ class Broker:
         return search(self,payload,extract=extract)
 
 
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer.server_bind does a reverse lookup even for numeric loopback.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def make_server(root, ledger, port=PORT, transport=upstream):
     root = Path(root)
     token = (root / "gateway.token").read_text().strip()
@@ -612,7 +620,7 @@ def make_server(root, ledger, port=PORT, transport=upstream):
 
         def do_CONNECT(self): self.reply(403, {"error": {"message": "Proxying is disabled"}})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = LoopbackHTTPServer(("127.0.0.1", port), Handler)
     port = server.server_port
     server.daemon_threads = False
     server.broker = broker

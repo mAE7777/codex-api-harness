@@ -21,7 +21,8 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(machine()['cpu'], 'arm')
 
     def test_all_cases_and_effects_pass(self):
-        report = score()
+        with patch('socket.getfqdn', side_effect=AssertionError('No loopback hostname lookup')):
+            report = score()
         failures = [case for case in report["results"] if not case["passed"]]
         self.assertEqual(failures, [])
         self.assertEqual(report["cases_passed"], report["cases_total"])

@@ -14,10 +14,10 @@ from tempfile import TemporaryDirectory
 import threading
 from unittest.mock import patch
 
-from .provider import LOOPBACK, TIMEOUT, Script, ScriptedProvider, running_server
-
 APP = str(Path(__file__).resolve().parents[1]/'app')
 if APP not in sys.path: sys.path.insert(0, APP)
+
+from .provider import LOOPBACK, TIMEOUT, Script, ScriptedProvider, running_server
 
 import configuration
 import diagnostics
