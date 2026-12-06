@@ -23,7 +23,6 @@ LOCAL_FUNCTIONS = {"exec_command", "write_stdin", "shell", "shell_command",
 LOCAL_CUSTOM = {"apply_patch", "exec"}
 HARNESS_TOOLS = {'status','fetch','search','extract','files_search'}
 HARNESS_FUNCTIONS = {'mcp__harness__'+name for name in HARNESS_TOOLS}
-UNKNOWN_METERED = "SELECT 1 FROM requests WHERE scope='openai:metered' AND phase NOT IN ('settled','reconciled_unused')"
 ROOT_FIELDS = {"model", "input", "instructions", "tools", "tool_choice",
                "parallel_tool_calls", "reasoning", "text", "include", "store",
                "stream", "service_tier", "max_output_tokens", "temperature",
@@ -129,7 +128,7 @@ def read_quota(root, limits, *, now=None, policy=None):
                 if witness != {'identity':identity, 'sequence':sequence}:
                     if attempt < 3: time.sleep(.01); continue
                     raise Denied('Ledger and witness differ; run codex-api doctor. No quota was reset.', code='quota_reconciliation_required')
-                if db.execute(UNKNOWN_METERED).fetchone():
+                if db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
                     raise Denied('Earlier unclassified usage is unknown; run codex-api reconcile.', code='quota_history_unknown')
                 pools = {g:pool_info(db, g, limits[g], day) for g in limits}
                 for p in pools.values(): p['used_or_reserved'] += p['baseline']
@@ -569,7 +568,7 @@ class Ledger:
         # The process lease and mutex exclude every other writer, so these reads
         # are consistent; only the first check of a day writes (and witnesses).
         with self.mutex:
-            if self.db.execute(UNKNOWN_METERED).fetchone():
+            if self.db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
                 raise Denied("An earlier trial request has incomplete usage data. Remaining quota cannot be determined safely.", code="quota_history_unknown")
             row = self.db.execute("SELECT ceiling,baseline FROM budgets WHERE scope=? AND period=?", (scope,period)).fetchone()
             if row is None:
@@ -678,7 +677,7 @@ class Ledger:
             self.check_clock()
             if json.loads((self.root/'ledger-witness.json').read_text()) != self._head():
                 raise Denied('The quota ledger cannot be verified',code='quota_reconciliation_required')
-            if self.db.execute(UNKNOWN_METERED).fetchone():
+            if self.db.execute("SELECT 1 FROM requests WHERE scope='openai:metered' AND phase!='settled'").fetchone():
                 raise Denied('Earlier usage is unknown',code='quota_history_unknown')
             now=self.clock();day=dt.datetime.fromtimestamp(now,dt.timezone.utc).strftime('%Y-%m-%d')
             pending=[]
@@ -753,7 +752,7 @@ class Ledger:
             charged = actual if action == 'record_actual' else reserved if action == 'confirm_consumed' else 0
             if action == 'record_actual' and actual > reserved:
                 atomic_json(self.root/'safety-stop.json', {'reason':'usage_above_reservation', 'request_id':plan['request_id']})
-            new_phase = 'settled' if action == 'record_actual' else 'resolved_conservative' if action == 'confirm_consumed' else 'reconciled_unused'
+            new_phase = 'settled' if action == 'record_actual' or scope == 'openai:metered' else 'resolved_conservative' if action == 'confirm_consumed' else 'reconciled_unused'
             self.db.execute('UPDATE requests SET actual=?,reserved=?,phase=? WHERE id=?',
                             (actual if action == 'record_actual' else None if action == 'confirm_consumed' else 0,
                              reserved if action != 'confirm_unused' else 0, new_phase,plan['request_id']))

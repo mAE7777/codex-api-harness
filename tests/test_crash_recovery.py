@@ -179,7 +179,7 @@ class CrashRecovery(unittest.TestCase):
             finally:
                 ledger.close()
 
-    def test_legacy_metered_dispatch_can_be_reconciled_with_verified_no_usage(self):
+    def test_legacy_metered_no_use_receipt_survives_upgrade_rollback(self):
         root = self.crash('legacy-metered-send')
         row, = inspect(root)['requests']
         self.assertEqual((row['phase'], row['reserved_tokens']), ('unknown', 0))
@@ -202,6 +202,11 @@ class CrashRecovery(unittest.TestCase):
         self.assertTrue(reconcile(root, ['--apply', str(review)])['applied'])
         self.assertFalse(reconcile(root, ['--apply', str(review)])['applied'])
         self.assertEqual(read_quota(root / 'state', {'A': 1000, 'B': 1000}, now=NOON)['unresolved_requests'], 0)
+        with contextlib.closing(sqlite3.connect(root / 'state/usage.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT phase,actual FROM requests WHERE id=?',(row['id'],)).fetchone(),
+                             ('settled', 0))
+            self.assertEqual(db.execute('SELECT action FROM resolutions WHERE request_id=?',(row['id'],)).fetchall(),
+                             [('confirm_unused',)])
 
     def test_shared_count_only_crash_can_be_resolved_before_controls_resume(self):
         root = self.crash('shared-after-count')
