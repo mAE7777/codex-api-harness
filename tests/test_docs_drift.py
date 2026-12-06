@@ -1,0 +1,31 @@
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+COMMAND_MENTION = re.compile(r'(?:`|^[ \t]*(?:\$ +)?)!?codex-api(?:-client)?[ \t]+([a-z][a-z0-9-]*)\b', re.MULTILINE)
+# The host launcher forwards this native Codex command through "start".
+FORWARDED = {'resume'}
+# The docs show bare startup; explicit start, help and status examples are missing on main.
+MISSING_EXAMPLES = {'help', 'start', 'status'}
+
+
+@unittest.skipIf(sys.flags.isolated and not (ROOT/'scripts/check_public.py').exists(),
+                 'Reviewed upgrade snapshots do not contain documentation')
+class DocsDriftTests(unittest.TestCase):
+    def test_host_parser_commands_match_documentation(self):
+        entry = 'import sys;sys.path.insert(0,sys.argv.pop(1));from controller import main;sys.exit(main())'
+        help_text = subprocess.check_output([sys.executable, '-I', '-c', entry, str(ROOT/'app'), '--help'], text=True)
+        choices = re.search(r'\{([a-z0-9-]+(?:,[a-z0-9-]+)+)\}', help_text)
+        self.assertIsNotNone(choices, 'Could not find host command choices in argparse help')
+        commands = set(choices[1].split(','))
+        docs = [ROOT/'README.md', ROOT/'SETUP.md', *sorted((ROOT/'docs').glob('*.md'))]
+        mentions = {}
+        for path in docs:
+            for command in COMMAND_MENTION.findall(path.read_text()):
+                mentions.setdefault(command, []).append(path.relative_to(ROOT).as_posix())
+        unknown = {command: sorted(set(mentions[command])) for command in sorted(mentions.keys()-commands-FORWARDED)}
+        self.assertEqual(unknown, {}, 'Documented commands missing from the host parser (with source files)')
+        self.assertEqual(commands-mentions.keys()-MISSING_EXAMPLES, set(), 'Host parser commands missing from docs')
