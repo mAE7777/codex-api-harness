@@ -132,6 +132,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.root/'current').readlink().name,self.initial)
         self.assertFalse((self.root/'upgrade-pending.json').exists());self.assert_private_preserved()
 
+    @unittest.skipUnless((install_fixtures.setup.SOURCE/'scripts/check_public.py').is_file(),
+                         'Only the checkout contains the release evidence suites')
+    def test_reviewed_source_can_discover_all_test_modules(self):
+        _,files=releases._source_files(install_fixtures.setup.SOURCE)
+        for asset in ('demo/demo.svg','demo/receipt.schema.json','evals/cases.json'):
+            self.assertIn(asset,files)
+        snapshot=self.base/'reviewed-source'
+        releases._copy_files(files,snapshot)
+        entry=('import sys,unittest;sys.path[:0]=["app","tests"];'
+               'loader=unittest.TestLoader();loader.discover("tests");'
+               'sys.stderr.write("\\n".join(loader.errors));raise SystemExit(bool(loader.errors))')
+        result=subprocess.run([sys.executable,'-I','-c',entry],cwd=snapshot,capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_forward_generation_uses_reviewed_candidate_renderer_and_clean_environment(self):
         self.initialized();source=self.source()
         policy=source/'app/workspace_policy.py'

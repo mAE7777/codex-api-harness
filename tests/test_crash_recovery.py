@@ -47,6 +47,7 @@ def crash_policy_apply(root):
     atomic_json(root / 'verification.json', {'openai': {'policy': p}})
     (root / 'paused').touch()
     shutil.copytree(ROOT / 'kit', root / 'kit', ignore=shutil.ignore_patterns('__pycache__'))
+    (root / 'kit').chmod(0o700)
     ledger = Ledger(root / 'state', initialize=True, clock=clock)
     try:
         ledger.pause(False)

@@ -25,6 +25,7 @@ from test_install import setup
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CHECKOUT = not sys.flags.isolated or (ROOT/'scripts/check_public.py').is_file()
 CODE_FIELDS = {'code', 'error_code', 'reason', 'quota_error', 'state_error'}
 
 
@@ -151,6 +152,7 @@ class ErrorRegistryTests(unittest.TestCase):
                 self.assertEqual(entry.code, code)
                 self.assertTrue(entry.meaning and entry.next_step)
                 self.assertEqual(EXPLANATIONS[code], (entry.meaning, entry.next_step))
+                if not CHECKOUT: continue
                 name, _, anchor = entry.docs_anchor.partition('#')
                 path = ROOT/name
                 self.assertTrue(path.is_relative_to(ROOT) and path.is_file(), entry.docs_anchor)
@@ -659,9 +661,10 @@ class SetupContractTests(unittest.TestCase):
                 self.assertEqual(plan['next_action']['step_id'],'review_legacy_upgrade')
                 self.assertIn(guidance,plan['next_action']['summary'])
                 self.assertEqual(plan['next_action']['docs_anchor'],docs)
-                name, _, anchor = docs.partition('#')
-                headings = re.findall(r'^#{1,6} +(.+?)\s*$', (ROOT/name).read_text(), flags=re.MULTILINE)
-                self.assertIn(anchor,[re.sub(r'[^\w -]','',title.lower()).replace(' ','-') for title in headings])
+                if CHECKOUT:
+                    name, _, anchor = docs.partition('#')
+                    headings = re.findall(r'^#{1,6} +(.+?)\s*$', (ROOT/name).read_text(), flags=re.MULTILINE)
+                    self.assertIn(anchor,[re.sub(r'[^\w -]','',title.lower()).replace(' ','-') for title in headings])
                 self.assertEqual([item['code'] for item in plan['blockers']],['upgrade_review_required'])
                 self.assertTrue(all(step['command'] is None for step in plan['steps']))
 
