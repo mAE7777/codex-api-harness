@@ -772,6 +772,26 @@ class SetupContractTests(unittest.TestCase):
         self.assertIn('checking SHA-256',err)
         self.assertEqual(run.call_args.args[0][:2],['/usr/bin/codesign','--verify'])
 
+    def test_non_executable_default_runtime_does_not_prevent_private_bootstrap(self):
+        self.sbx.chmod(0o600)
+        relative = Path('bin/sbx')
+
+        def bootstrap(stage):
+            runtime = stage/relative
+            runtime.write_bytes(self.sbx.read_bytes())
+            runtime.chmod(0o700)
+            return relative
+
+        inventory = self.contract('inspect')
+        self.assertFalse(inventory['sandbox_cli_found'])
+        choice = next(choice for choice in inventory['owner_choices'] if choice['id']=='sandbox_runtime')
+        self.assertIn('bootstrap',[option['id'] for option in choice['options']])
+        with patch.object(setup,'bootstrap_sbx',side_effect=bootstrap) as run_bootstrap:
+            result = setup.install(self.home,self.project,bootstrap=True,launcher=self.launcher)
+        run_bootstrap.assert_called_once()
+        self.assertTrue(result['installed'])
+        self.assertEqual(json.loads((self.home/'settings.json').read_text())['sbx_path'],str(self.home/relative))
+
     def test_recover_json_omits_human_hint(self):
         receipt = {'recovered':True,'private_state_preserved':True}
         with patch('releases.recover',return_value=receipt) as recover:

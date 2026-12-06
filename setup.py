@@ -42,18 +42,22 @@ KIT_FILES = ('codex-api.yaml','codex-api.dockerfile','config.toml','models.json'
              'model-template.json','runtime-policy.json','entrypoint.sh','preferences.py','quota-client.py','quota-notice.py','web-tool.py','npmrc','local-tools.py','tool-client.py')
 
 
+def _executable_runtime(path):
+    command = shutil.which(str(Path(path).expanduser().absolute())) if path is not None else None
+    return Path(command).resolve() if command else None
+
+
 def default_sbx():
     command = shutil.which('sbx')
     if command: return Path(command).resolve()
     for name in ('Sbx.app','Docker Sandboxes.app'):
-        p=Path('/Applications')/name/'Contents/MacOS/sbx'
-        if p.is_file(): return p
+        command = _executable_runtime(Path('/Applications')/name/'Contents/MacOS/sbx')
+        if command: return command
     return None
 
 
 def _host_context(home, launcher, sbx=None):
-    selected=Path(sbx).expanduser().absolute() if sbx is not None else default_sbx()
-    sbx=shutil.which(str(selected)) if selected is not None else None
+    sbx=_executable_runtime(sbx if sbx is not None else default_sbx())
     version=None
     if sbx:
         try:
@@ -128,7 +132,8 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
     launcher=Path(launcher or Path.home()/'.local/bin/codex-api').expanduser().absolute()
     validate_locations(root,workspace,launcher)
     if type(port) is not int or not 1024<=port<=65535:raise ValueError('Gateway port must be 1024..65535.')
-    sbx=Path(sbx).expanduser().resolve() if sbx else default_sbx()
+    explicit_sbx=Path(sbx).expanduser().resolve() if sbx is not None else None
+    sbx=_executable_runtime(explicit_sbx if explicit_sbx is not None else default_sbx())
     if root.exists():
         manifest_path=root/'installation.json'
         if root.is_symlink() or not manifest_path.is_file():raise ValueError('The installation directory already exists without an owned manifest. It was left unchanged.')
@@ -138,7 +143,8 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
         settings=json.loads((root/'settings.json').read_text())
         if manifest.get('harness_version')!=VERSION:
             raise ValueError('The installed harness version differs. Use a reviewed state-preserving upgrade; nothing was overwritten.')
-        if sbx is not None and settings['sbx_path']!=str(sbx):
+        requested_sbx=explicit_sbx if explicit_sbx is not None else sbx
+        if requested_sbx is not None and settings['sbx_path']!=str(requested_sbx):
             raise ValueError('The installed runtime binding differs. No executable or state was replaced.')
         if settings['workspace']!=str(workspace) or settings['gateway_port']!=port:
             raise ValueError('Existing settings differ. No credentials, workspace binding, or quota were overwritten.')
