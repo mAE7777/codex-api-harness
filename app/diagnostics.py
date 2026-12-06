@@ -53,7 +53,7 @@ ERROR_REGISTRY: dict[str, ErrorCodeEntry] = _build_registry((
     ErrorCodeEntry('input_count_unavailable', 'Exact input token counting failed.', 'No model inference was sent. Check codex-api doctor and retry manually after the cause is resolved.', OPERATIONS, 'local'),
     ErrorCodeEntry('input_type_disabled', 'This input type is disabled.', 'Use a supported input. Audio and external file/URL ingestion remain disabled.', OPERATIONS, 'local'),
     ErrorCodeEntry('insufficient_quota', 'The provider reports insufficient account quota.', 'Review Billing and Limits. Local daily token limits and account billing limits are separate.', OPERATIONS, 'external'),
-    ErrorCodeEntry('integrity_failed', 'An owned installation file differs from the verified manifest.', 'Restore or update through the dedicated installer; do not bypass the integrity check.', 'docs/UPDATES.md', 'doctor'),
+    ErrorCodeEntry('integrity_failed', 'An owned installation file or launcher is missing or does not match the expected installation.', 'Restore or update through the dedicated installer; do not bypass the integrity check.', 'docs/UPDATES.md', 'local'),
     ErrorCodeEntry('invalid_api_key', 'The API key is invalid, expired, or bound to the wrong account.', 'Update only the dedicated API key. Subscription login is not required.', OPERATIONS, 'external'),
     ErrorCodeEntry('invalid_operation_id', 'The explicit operation identifier is malformed or ambiguous.', 'Use one supported Idempotency-Key header with 8–128 safe ASCII characters.', OPERATIONS, 'local'),
     ErrorCodeEntry('isolation_acceptance_missing', "The installation has no complete saved isolation acceptance.", "Run codex-api prepare to verify the dedicated sandbox.", 'SETUP.md', 'doctor'),
