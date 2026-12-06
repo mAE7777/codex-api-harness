@@ -1,16 +1,22 @@
 """Contracts for local setup and diagnostic automation."""
 import ast
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
+import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import controller
 from diagnostics import ERROR_REGISTRY, EXPLANATIONS, lookup_error_code
+from onboarding import READINESS, configure
+from test_install import setup
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -227,3 +233,259 @@ class DiagnosticCLITests(unittest.TestCase):
             (self.root/'readiness.json').write_text(json.dumps(dict.fromkeys(
                 ('filesystem_tested', 'network_tested', 'host_integrations_absent'), True)))
             self.assertEqual(self.cli('doctor', '--json')[0], 0)
+
+
+class SetupContractTests(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home, self.launcher = self.base/'private', self.base/'bin/codex-api'
+        self.owner, self.project = self.base/'owner', self.base/'project'
+        self.owner.mkdir()
+        self.sbx = self.base/'sbx'
+        self.sbx.write_text('#!'+sys.executable+'\nprint("sbx version v'+setup.SBX_VERSION+'")\n')
+        self.sbx.chmod(0o700)
+        self.enterContext(patch.object(Path,'home',return_value=self.owner))
+        self.enterContext(patch.object(setup,'default_sbx',return_value=self.sbx))
+        self.enterContext(patch.object(setup.platform,'system',return_value='Darwin'))
+        self.enterContext(patch.object(setup.platform,'machine',return_value='arm64'))
+
+    def cli(self, command, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = setup.main([command,'--home',str(self.home),'--launcher',str(self.launcher),*args])
+        return rc,out.getvalue(),err.getvalue()
+
+    def contract(self, command, *args):
+        rc, out, err = self.cli(command,'--json',*args)
+        self.assertEqual((rc,err),(0,''))
+        result = json.loads(out)
+        self.assert_schema(result,command)
+        return result
+
+    def assert_schema(self, result, command):
+        expected = {'schema_version','command','mode','phase','resumable','progress','next_action','owner_choices','target','blockers'}
+        if command!='next': expected.add('steps')
+        if command=='inspect':
+            expected.update({'os','architecture','python_version','supported','sandbox_cli_found','sandbox_cli_version',
+                             'python_requirement','sandbox_requirement','existing_subscription_config','existing_launcher',
+                             'existing_harness','install_directory','launcher_directory','launcher_on_path','provider_requests','secret_contents_read'})
+        self.assertEqual(set(result),expected)
+        self.assertEqual((result['schema_version'],result['command']),('1.0',command))
+        self.assertIn(result['mode'],{'unknown','personal','team_coordinator','team_member'})
+        self.assertIsInstance(result['phase'],str)
+        self.assertIs(type(result['resumable']),bool)
+        progress = result['progress']
+        self.assertEqual(set(progress),{'completed_steps','total_steps','completed_ids','pending_ids','percent'})
+        for key in ('completed_steps','total_steps','percent'): self.assertIs(type(progress[key]),int)
+        for key in ('completed_ids','pending_ids'):
+            self.assertIs(type(progress[key]),list)
+            self.assertTrue(all(isinstance(value,str) for value in progress[key]))
+        self.assertEqual(progress['completed_steps'],len(progress['completed_ids']))
+        self.assertEqual(progress['total_steps'],len(progress['completed_ids'])+len(progress['pending_ids']))
+        target = result['target']
+        self.assertEqual(set(target),{'home','launcher','installed','upgrade_pending','config_present',
+                                      'credentials_file_path','credentials_status','launcher_conflict'})
+        for key in ('installed','upgrade_pending','config_present','launcher_conflict'): self.assertIs(type(target[key]),bool)
+        for key in ('home','launcher','credentials_status'): self.assertIsInstance(target[key],str)
+        self.assertIsInstance(target['credentials_file_path'],(str,type(None)))
+        for key in ('owner_choices','blockers'): self.assertIs(type(result[key]),list)
+        for choice in result['owner_choices']:
+            self.assertEqual(set(choice),{'id','prompt','required','resolved','current_value','options','docs_anchor'})
+            self.assertIs(type(choice['required']),bool)
+            self.assertIs(type(choice['resolved']),bool)
+            self.assertIsInstance(choice['current_value'],(str,type(None)))
+            self.assertTrue(choice['options'][0]['recommended'])
+            self.assertEqual(sum(option['recommended'] for option in choice['options']),1)
+            for option in choice['options']:
+                self.assertEqual(set(option),{'id','label','recommended','consequence'})
+                self.assertIs(type(option['recommended']),bool)
+                self.assertTrue(option['consequence'])
+                self.assertEqual(option['consequence'].splitlines(),[option['consequence']])
+        for blocker in result['blockers']:
+            self.assertEqual(set(blocker),{'code','meaning','next_step','docs_anchor'})
+            self.assertIn(blocker['code'],ERROR_REGISTRY)
+            self.assertEqual(blocker['next_step'],ERROR_REGISTRY[blocker['code']].next_step)
+        action_keys = {'title','summary','owner_action','command','required_choices','blocking_reasons','docs_anchor'}
+        if result['next_action'] is not None:
+            self.assertEqual(set(result['next_action']),action_keys|{'step_id'})
+            self.assertIs(type(result['next_action']['owner_action']),bool)
+            self.assertIsInstance(result['next_action']['command'],(str,type(None)))
+        else: self.assertEqual(result['phase'],'ready')
+        for step in result.get('steps',[]):
+            self.assertEqual(set(step),action_keys|{'id','status'})
+            self.assertIn(step['status'],{'completed','current','pending','blocked','skipped'})
+
+    def install(self):
+        return setup.install(self.home,self.project,self.sbx,launcher=self.launcher)
+
+    def test_uninstalled_json_goldens_and_human_next_and_plan(self):
+        golden = {
+            'schema_version':'1.0','mode':'unknown','phase':'install','resumable':False,'blockers':[],
+            'progress':{'completed_steps':0,'total_steps':2,'completed_ids':[],'pending_ids':['install','choose_mode'],'percent':0},
+            'next_action':{'step_id':'install','title':'Install the private environment','owner_action':True,'command':None,
+                           'summary':'After the owner approves the project and runtime, run setup.py install with the absolute workspace, home, and launcher paths.',
+                           'required_choices':['project_mount'],'blocking_reasons':[],'docs_anchor':'SETUP.md#2-choose-the-project-and-installation'},
+            'target':{'home':'<BASE>/private','launcher':'<BASE>/bin/codex-api','installed':False,'upgrade_pending':False,
+                      'config_present':False,'credentials_file_path':'<BASE>/private/openai-key.env',
+                      'credentials_status':'missing','launcher_conflict':False}}
+        for command in ('inspect','plan','next'):
+            with self.subTest(command=command):
+                result = self.contract(command)
+                projected = {key:result[key] for key in golden}
+                self.assertEqual(json.loads(json.dumps(projected).replace(str(self.base),'<BASE>')),golden)
+                expected_modes = ['project_mount'] if command=='next' else ['project_mount','setup_mode']
+                self.assertEqual([choice['id'] for choice in result['owner_choices']],expected_modes)
+                if command!='next': self.assertEqual([(step['id'],step['status']) for step in result['steps']],
+                                                     [('install','current'),('choose_mode','pending')])
+                if command=='inspect':
+                    self.assertEqual(result['install_directory'],str(self.home))
+                    self.assertEqual(result['launcher_directory'],str(self.launcher.parent))
+                    self.assertEqual(result['sandbox_cli_version'],setup.SBX_VERSION)
+                    self.assertEqual((result['provider_requests'],result['secret_contents_read']),(0,False))
+        next_text = (
+            'Setup install (unknown): 0/2 steps complete.\n'
+            'Next: Install the private environment\n'
+            '  After the owner approves the project and runtime, run setup.py install with the absolute workspace, home, and launcher paths.\n'
+            '  Owner: Which dedicated project may the sandbox mount?\n'
+            '    New empty project [recommended]: Start with an empty directory and leave existing projects untouched.\n'
+            '    Approved existing project: Mount the original project live; edits and deletions affect the real files.\n'
+            '  Docs: SETUP.md#2-choose-the-project-and-installation\n')
+        self.assertEqual(self.cli('next'),(0,next_text,''))
+        self.assertEqual(self.cli('plan'),(0,next_text+
+            '\nPlan:\n[next] Install the private environment\n[ ] Choose setup mode\n'
+            '  Owner: Who will use this installation?\n'
+            '    Personal [recommended]: Use one API account and one project with a private ledger.\n'
+            '    Team coordinator: Host the shared ledger; use a separate client to run Codex.\n'
+            '    Team member: Join a reviewed coordinator invitation without a local OpenAI key.\n',''))
+
+    def test_installed_unconfigured_mode_goldens(self):
+        self.install()
+        cases = (
+            ('unknown', 'choose_mode', ['install'], ['choose_mode'], ['setup_mode']),
+            ('personal', 'create_policy_draft', ['install','choose_mode'], ['create_policy_draft','configure_account','prepare_sandbox'], []),
+            ('team_coordinator', 'create_policy_draft', ['install','choose_mode'], ['create_policy_draft','initialize_coordinator','configure_members'], []),
+            ('team_member', 'join_team', ['install','choose_mode'], ['join_team','prepare_sandbox'], ['invitation_review']))
+        for mode, phase, completed, pending, choices in cases:
+            with self.subTest(mode=mode):
+                args = () if mode=='unknown' else ('--mode',mode)
+                result = self.contract('plan',*args)
+                self.assertEqual((result['mode'],result['phase'],result['resumable']),(mode,phase,True))
+                self.assertEqual((result['progress']['completed_ids'],result['progress']['pending_ids']),(completed,pending))
+                self.assertEqual(result['next_action']['required_choices'],choices)
+                selection = [item['id'] for item in self.contract('next',*args)['owner_choices']]
+                self.assertEqual(selection,choices)
+                self.assertEqual(result['target']['credentials_status'],
+                                 {'team_coordinator':'per_project','team_member':'not_required'}.get(mode,'present_unverified'))
+                if mode=='team_member': self.assertNotIn('credentials_placement',[item['id'] for item in result['owner_choices']])
+                if mode=='team_coordinator': self.assertEqual(result['steps'][-1]['status'],'skipped')
+        (self.home/'policy-draft.json').write_text('{}')
+        drafted = self.contract('next','--mode','personal')
+        self.assertEqual(drafted['phase'],'configure_account')
+        self.assertEqual([item['id'] for item in drafted['owner_choices']],
+                         ['policy_review','credentials_placement','billing_policy','organization_callers'])
+        self.assertTrue(all(item['current_value'] is None for item in drafted['owner_choices']))
+
+    def test_pending_upgrade_golden(self):
+        self.install()
+        (self.home/'upgrade-pending.json').write_text('{"private_detail":"not for output"}')
+        result = self.contract('next')
+        self.assertEqual((result['phase'],result['resumable'],result['target']['upgrade_pending']),('blocked',True,True))
+        self.assertEqual([item['code'] for item in result['blockers']],['upgrade_pending'])
+        action = result['next_action']
+        self.assertEqual(action['step_id'],'recover_upgrade')
+        self.assertEqual(action['blocking_reasons'],['upgrade_pending'])
+        self.assertEqual(action['command'].replace(str(self.base),'<BASE>'),'python3 setup.py recover --home <BASE>/private')
+        self.assertNotIn('not for output',json.dumps(result))
+
+    def test_configured_ready_golden_and_conflicting_mode(self):
+        self.install()
+        key = self.home/'openai-key.env'
+        key.write_text('OPENAI_API_KEY=fake-unit-test-key\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            configure(self.home,['--organization','org-FAKE1','--project','proj_FAKE1','--exclusive-organization',
+                                 '--baseline-a','5','--baseline-b','8','--allow-api-charges'])
+        (self.home/'readiness.json').write_text(json.dumps(dict.fromkeys(READINESS,True)))
+        state = self.contract('plan')
+        self.assertEqual((state['phase'],state['mode'],state['resumable'],state['next_action']),('ready','personal',True,None))
+        self.assertEqual(state['progress'],{'completed_steps':5,'total_steps':5,'completed_ids':
+                         ['install','choose_mode','create_policy_draft','configure_account','prepare_sandbox'],'pending_ids':[],'percent':100})
+        choices = {choice['id']:choice for choice in state['owner_choices']}
+        self.assertEqual(choices['billing_policy']['current_value'],'metered')
+        self.assertTrue(choices['policy_review']['resolved'])
+        self.assertEqual(self.contract('next')['owner_choices'],[])
+        conflict = self.contract('next','--mode','team_member')
+        self.assertEqual((conflict['phase'],conflict['mode'],conflict['next_action']['step_id']),('blocked','personal','review_mode'))
+
+    def test_reads_never_open_key_or_modify_tree_and_ignore_linked_metadata(self):
+        self.install()
+        sentinel = 'PRIVATE_KEY_FILE_SENTINEL'
+        key = self.home/'openai-key.env'
+        key.write_text(sentinel)
+
+        def snapshot():
+            return {str(path.relative_to(self.base)):(path.lstat().st_mode,path.lstat().st_size,path.lstat().st_mtime_ns)
+                    for path in [self.base,*self.base.rglob('*')]}
+
+        def guard_open(open_file):
+            def checked(path,*args,**kwargs):
+                if not isinstance(path,int): self.assertNotEqual(Path(path).name,key.name)
+                return open_file(path,*args,**kwargs)
+            return checked
+
+        before = snapshot()
+        with (patch('os.open',side_effect=guard_open(os.open)),
+              patch('io.open',side_effect=guard_open(io.open)),
+              patch('builtins.open',side_effect=guard_open(open))):
+            for command in ('inspect','plan','next'):
+                for flags in (('--json','--mode','personal'),('--mode','personal')):
+                    rc, out, err = self.cli(command,*flags)
+                    self.assertEqual((rc,err),(0,''))
+                    self.assertNotIn(sentinel,out)
+        self.assertEqual(snapshot(),before)
+        config = self.home/'verification.json'
+        config.unlink()
+        config.symlink_to(key)
+        linked = self.contract('inspect')
+        self.assertFalse(linked['target']['config_present'])
+        self.assertEqual(linked['phase'],'blocked')
+        self.assertNotIn(sentinel,json.dumps(linked))
+
+    def test_installer_json_has_no_bootstrap_progress_on_stdout(self):
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive,mode='w:gz') as tar:
+            binary = tarfile.TarInfo('Sbx.app/Contents/MacOS/sbx')
+            source = b'pinned fake binary for setup contract test'
+            binary.size = len(source)
+            tar.addfile(binary,io.BytesIO(source))
+        raw = archive.getvalue()
+        with (patch.object(setup,'default_sbx',return_value=None),
+              patch.object(setup,'SBX_SHA256',hashlib.sha256(raw).hexdigest()),
+              patch.object(setup.urllib.request,'urlopen',return_value=io.BytesIO(raw)),
+              patch.object(setup.subprocess,'run') as run):
+            rc, out, err = self.cli('install','--json','--bootstrap-sbx','--workspace',str(self.project))
+        self.assertEqual(rc,0)
+        self.assertTrue(json.loads(out)['installed'])
+        self.assertIn('checking SHA-256',err)
+        self.assertEqual(run.call_args.args[0][:2],['/usr/bin/codesign','--verify'])
+
+    def test_recover_json_omits_human_hint(self):
+        receipt = {'recovered':True,'private_state_preserved':True}
+        with patch('releases.recover',return_value=receipt) as recover:
+            rc, out, err = self.cli('recover','--json')
+        self.assertEqual((rc,err),(0,''))
+        self.assertEqual(json.loads(out),receipt)
+        recover.assert_called_once_with(self.home,finish=False)
+
+    def test_mutation_json_errors_and_parser_exit_codes(self):
+        rc, out, err = self.cli('install','--json')
+        self.assertEqual((rc,err),(1,''))
+        failure = json.loads(out)
+        self.assertEqual(failure['status'],'error')
+        self.assertIn('--workspace',failure['message'])
+        with patch('releases.recover',side_effect=OSError):
+            rc, out, err = self.cli('recover','--json')
+        self.assertEqual((rc,err),(1,''))
+        self.assertEqual(json.loads(out)['status'],'error')
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            setup.main(['plan','--mode','invalid'])
+        self.assertEqual(stopped.exception.code,2)
