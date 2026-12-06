@@ -527,6 +527,17 @@ class SetupContractTests(unittest.TestCase):
             '    Team coordinator: Host the shared ledger; use a separate client to run Codex.\n'
             '    Team member: Join a reviewed coordinator invitation without a local OpenAI key.\n',''))
 
+    def test_setup_reads_probe_the_explicit_runtime_instead_of_the_default(self):
+        with patch.object(setup,'default_sbx',return_value=None):
+            for command in ('inspect','plan','next'):
+                with self.subTest(command=command):
+                    implicit = self.contract(command)
+                    self.assertIn('sandbox_runtime',implicit['next_action']['required_choices'])
+                    explicit = self.contract(command,'--sbx',str(self.sbx))
+                    self.assertNotIn('sandbox_runtime',explicit['next_action']['required_choices'])
+            inventory = setup.inspect_context(self.home,self.launcher,sbx=self.sbx)
+            self.assertEqual(inventory['sandbox_cli_version'],setup.SBX_VERSION)
+
     def test_installed_unconfigured_mode_goldens(self):
         self.install()
         cases = (
