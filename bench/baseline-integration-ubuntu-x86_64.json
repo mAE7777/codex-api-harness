@@ -1,0 +1,452 @@
+{
+  "version": 1,
+  "measured_at_utc": "2026-12-06T03:46:20.389780+00:00",
+  "machine": {
+    "os": "Linux",
+    "kernel": "6.8.0-1060-aws",
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "logical_cpus": 8,
+    "available_cpus": 8,
+    "python": "3.12.16",
+    "sqlite": "3.54.1",
+    "load_average_at_start": [
+      0.3935546875,
+      0.30517578125,
+      0.1640625
+    ],
+    "temp_fs_block_bytes": 4096
+  },
+  "workload": {
+    "trials": 5,
+    "http_requests_per_side": 60,
+    "cycles_per_worker": 100,
+    "contention_workers": 4,
+    "warmup": 10,
+    "warmup_unit": "cycles per ledger trial; requests per HTTP side"
+  },
+  "limiters": {
+    "reserve_dispatch_settle_ms": "SQLite WAL commits and durable witness replacement on the VM filesystem, plus daily-pool scans as history grows.",
+    "ledger_cycles_per_second": "One ledger writer serializes transactions and witness updates; workers contend on the same mutex and share the filesystem.",
+    "direct_ms": "Synthetic response over a fresh loopback TCP connection with Python HTTP handling; no inference, TLS, or WAN.",
+    "gateway_ms": "The above plus a second loopback provider request for token count, policy and controls, request-control scheduling, and durable accounting.",
+    "gateway_added_ms": "Paired difference of gateway and direct percentiles for these local request paths; not a percentile of individual request differences."
+  },
+  "trials": [
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 1.911323,
+          "p95": 3.352321,
+          "p99": 10.245403
+        },
+        "cycles_per_second": 451.183054,
+        "commits_per_cycle": 3.0
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 3.743037,
+          "p95": 32.753128,
+          "p99": 59.265084
+        },
+        "cycles_per_second": 388.544031,
+        "commits_per_cycle": 3.0
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.608281,
+            "p95": 3.507398,
+            "p99": 12.023813
+          },
+          "commits_per_request": 0.0
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 9.631352,
+            "p95": 21.761397,
+            "p99": 23.9102
+          },
+          "commits_per_request": 4.0
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 1.949561,
+          "p95": 4.220653,
+          "p99": 12.729362
+        },
+        "cycles_per_second": 417.292346,
+        "commits_per_cycle": 3.0
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 4.760552,
+          "p95": 29.218395,
+          "p99": 59.824348
+        },
+        "cycles_per_second": 398.649267,
+        "commits_per_cycle": 3.0
+      },
+      "http": {
+        "order": [
+          "gateway",
+          "direct"
+        ],
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 9.957109,
+            "p95": 14.976988,
+            "p99": 29.774725
+          },
+          "commits_per_request": 4.0
+        },
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.562957,
+            "p95": 0.774617,
+            "p99": 3.407788
+          },
+          "commits_per_request": 0.0
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 1.822922,
+          "p95": 6.348653,
+          "p99": 9.612427
+        },
+        "cycles_per_second": 411.845207,
+        "commits_per_cycle": 3.0
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 4.467943,
+          "p95": 36.988926,
+          "p99": 64.684604
+        },
+        "cycles_per_second": 378.855533,
+        "commits_per_cycle": 3.0
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.562059,
+            "p95": 0.673888,
+            "p99": 12.168524
+          },
+          "commits_per_request": 0.0
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 10.236922,
+            "p95": 23.083871,
+            "p99": 28.077667
+          },
+          "commits_per_request": 4.0
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 1.94317,
+          "p95": 3.373931,
+          "p99": 8.111214
+        },
+        "cycles_per_second": 456.873944,
+        "commits_per_cycle": 3.0
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 5.027905,
+          "p95": 28.461113,
+          "p99": 55.355893
+        },
+        "cycles_per_second": 398.219446,
+        "commits_per_cycle": 3.0
+      },
+      "http": {
+        "order": [
+          "gateway",
+          "direct"
+        ],
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 10.516718,
+            "p95": 20.023573,
+            "p99": 24.933335
+          },
+          "commits_per_request": 4.0
+        },
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.60728,
+            "p95": 1.936324,
+            "p99": 6.384316
+          },
+          "commits_per_request": 0.0
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 1.882913,
+          "p95": 5.541742,
+          "p99": 13.898528
+        },
+        "cycles_per_second": 401.507381,
+        "commits_per_cycle": 3.0
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 4.281487,
+          "p95": 34.763877,
+          "p99": 86.49064
+        },
+        "cycles_per_second": 360.469076,
+        "commits_per_cycle": 3.0
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.637636,
+            "p95": 3.064795,
+            "p99": 8.618556
+          },
+          "commits_per_request": 0.0
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 11.86373,
+            "p95": 26.281133,
+            "p99": 35.097806
+          },
+          "commits_per_request": 4.0
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    }
+  ],
+  "errors": 0,
+  "invalid_trials": 0,
+  "summary": {
+    "reserve_dispatch_settle_ms": {
+      "p50": {
+        "median": 1.911323,
+        "min": 1.822922,
+        "max": 1.949561,
+        "stdev": 0.051627
+      },
+      "p95": {
+        "median": 4.220653,
+        "min": 3.352321,
+        "max": 6.348653,
+        "stdev": 1.33634
+      },
+      "p99": {
+        "median": 10.245403,
+        "min": 8.111214,
+        "max": 13.898528,
+        "stdev": 2.355819
+      }
+    },
+    "ledger_cycles_per_second": {
+      "serial": {
+        "median": 417.292346,
+        "min": 401.507381,
+        "max": 456.873944,
+        "stdev": 24.740209
+      },
+      "contended": {
+        "median": 388.544031,
+        "min": 360.469076,
+        "max": 398.649267,
+        "stdev": 15.914799
+      }
+    },
+    "ledger_commits_per_cycle": {
+      "median": 3.0,
+      "min": 3.0,
+      "max": 3.0,
+      "stdev": 0.0
+    },
+    "gateway_commits_per_request": {
+      "median": 4.0,
+      "min": 4.0,
+      "max": 4.0,
+      "stdev": 0.0
+    },
+    "direct_ms": {
+      "p50": {
+        "median": 0.60728,
+        "min": 0.562059,
+        "max": 0.637636,
+        "stdev": 0.032614
+      },
+      "p95": {
+        "median": 1.936324,
+        "min": 0.673888,
+        "max": 3.507398,
+        "stdev": 1.291303
+      },
+      "p99": {
+        "median": 8.618556,
+        "min": 3.407788,
+        "max": 12.168524,
+        "stdev": 3.751466
+      }
+    },
+    "gateway_ms": {
+      "p50": {
+        "median": 10.236922,
+        "min": 9.631352,
+        "max": 11.86373,
+        "stdev": 0.86041
+      },
+      "p95": {
+        "median": 21.761397,
+        "min": 14.976988,
+        "max": 26.281133,
+        "stdev": 4.176981
+      },
+      "p99": {
+        "median": 28.077667,
+        "min": 23.9102,
+        "max": 35.097806,
+        "stdev": 4.444714
+      }
+    },
+    "gateway_added_ms": {
+      "p50": {
+        "median": 9.674863,
+        "min": 9.023071,
+        "max": 11.226094,
+        "stdev": 0.839546
+      },
+      "p95": {
+        "median": 18.253999,
+        "min": 14.202371,
+        "max": 23.216338,
+        "stdev": 3.658504
+      },
+      "p99": {
+        "median": 18.549019,
+        "min": 11.886387,
+        "max": 26.47925,
+        "stdev": 6.462561
+      }
+    }
+  }
+}

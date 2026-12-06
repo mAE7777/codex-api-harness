@@ -16,9 +16,21 @@ The default run uses five trials and ten warmup cycles for each ledger trial. Ea
 
 The benchmark checks HTTP status and response bodies. It also checks provider call counts and final ledger rows. Each latency percentile uses nearest rank within a trial. The summary gives the median, range, and sample standard deviation across trials. Gateway added latency is the difference between paired trial percentiles, not a percentile of per-request deltas.
 
-## Ubuntu VM result
+## Current integration baseline
 
-[Baseline JSON](baseline-ubuntu-x86_64-xeon.json): Ubuntu 22.04, x86_64 Intel Xeon, eight logical CPUs, ext4. The five trials used 100 timed cycles per ledger worker and 60 timed requests per HTTP side. All work checks passed with zero errors.
+The [integration baseline](baseline-integration-ubuntu-x86_64.json) measured commit `3c638eb` on 2026-12-06 using the defaults on an 8-vCPU Ubuntu 22.04 VM with Python 3.12.16. Five trials used 60 timed requests per HTTP path and 100 timed cycles per ledger worker. The run recorded zero errors and zero invalid trials.
+
+| Gateway-added latency | Median | Trial range |
+| --- | ---: | ---: |
+| p50 | 9.67 ms | 9.02 to 11.23 ms |
+| p95 | 18.25 ms | 14.20 to 23.22 ms |
+| p99 | 18.55 ms | 11.89 to 26.48 ms |
+
+The gateway path still includes a separate loopback count request, HTTP and worker scheduling, policy checks, and four witnessed SQLite commits per timed request. The benchmark does not time those components separately. The paired 2-vCPU comparison below measures the effect of batching. Do not subtract the independent 8-vCPU baselines to estimate that effect.
+
+## Historical pre-batching baseline
+
+[Historical baseline JSON](baseline-ubuntu-x86_64-xeon.json): Ubuntu 22.04, x86_64 Intel Xeon, eight logical CPUs, ext4. The five trials used 100 timed cycles per ledger worker and 60 timed requests per HTTP side. All work checks passed with zero errors.
 
 | Metric | Median | Trial range |
 | --- | ---: | ---: |
@@ -44,6 +56,8 @@ Each witnessed ledger commit costs one WAL `fdatasync` and two witness `fsync` c
 The gateway now commits once before each provider call and once at settlement, instead of once for every ledger step. A step that fails rolls back alone, and earlier steps still commit. The daily-pool check writes only when it creates that day's budget. The [admission crash tests](../tests/test_admission_crash.py) stop the process at each commit point and reopen the ledger.
 
 Three alternating default runs per side on a 2-vCPU Ubuntu VM (ext4, Python 3.12). Each value is the median across five trials. The table lists the three run medians. All runs had zero errors and verified work.
+
+Across the three runs per version, median gateway-added p50 fell from 22.2 to 11.3 ms and p99 from 35.3 to 21.5 ms. Witnessed commits per gateway request fell from 15 to 4.
 
 | Metric | Before | After |
 | --- | ---: | ---: |

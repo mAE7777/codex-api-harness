@@ -13,4 +13,4 @@ When the user asks to install or configure this harness, read **SETUP.md in full
 - Stop at failed prerequisites or failed checks. Explain the exact problem and continue independent setup work where useful. Never invent a PASS record.
 - Preserve existing launchers, private state, ledgers, unrelated sandboxes, and subscription configuration.
 
-For code changes, run `python3 scripts/check.py`. Before publishing, also run `python3 scripts/check_public.py` against the staged/tracked files and scan Git history with a secret scanner. Never commit an installed environment, runtime log, model/account export, personal acceptance report, key, database, or `.env` file. Source model metadata must not include account-derived `model_messages`.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for checks and publication. Never commit private or installed state, credentials, account exports, or account-derived `model_messages`.

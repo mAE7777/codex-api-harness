@@ -76,7 +76,7 @@ Record actual usage, confirm no usage, or conservatively keep the full consumed 
 
 ## Updates and removal
 
-This release refuses unreviewed code/runtime drift. Use the [reviewed update workflow](UPDATES.md); no background updater runs. Activation switches a complete code generation and fences its manifest. An interrupted activation requires recovery. Rollback stages old code with today's managed policy and preserves credentials, account binding, the whole ledger and witness. Never rerun setup with a new directory to get extra quota for the same organization.
+Use the [reviewed update workflow](UPDATES.md). No background updater runs. Recover an interrupted activation before starting another session. Never rerun setup with a new directory to get extra quota for the same organization.
 
 `codex-api reset` explicitly removes the recorded owned sandbox, preserving the project, keys and ledger. Recreate with `codex-api prepare`. A deliberate reset removes sandbox-only history unless a prior managed-rebuild backup exists. Normal extension/policy/update rebuilds automatically preserve selected API history and preferences; a failed capture stops replacement. Backups live privately outside the project and may contain sensitive conversation content.
 

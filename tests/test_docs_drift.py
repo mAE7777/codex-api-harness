@@ -4,6 +4,8 @@ import subprocess
 import sys
 import unittest
 
+from guard import HARNESS_TOOLS
+
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND_MENTION = re.compile(r'(?:`|^[ \t]*(?:\$ +)?)!?codex-api(?:-client)?[ \t]+([a-z][a-z0-9-]*)\b', re.MULTILINE)
 # The host launcher forwards this native Codex command through "start".
@@ -14,6 +16,13 @@ MISSING_EXAMPLES = set()
 @unittest.skipIf(sys.flags.isolated and not (ROOT/'scripts/check_public.py').exists(),
                  'Reviewed upgrade snapshots do not contain documentation')
 class DocsDriftTests(unittest.TestCase):
+    def test_generated_tool_reference_lists_gateway_allowlist(self):
+        table = subprocess.check_output(
+            [sys.executable, '-I', str(ROOT/'scripts/tool_reference.py')], text=True)
+        names = re.findall(r'^\| `([a-z_]+)` \|', table, re.MULTILINE)
+        self.assertCountEqual(names, HARNESS_TOOLS)
+        self.assertIn('| `extract` | `provider`, `url` | `tavily` |', table)
+
     def test_host_parser_commands_match_documentation(self):
         entry = 'import sys;sys.path.insert(0,sys.argv.pop(1));from controller import main;sys.exit(main())'
         help_text = subprocess.check_output([sys.executable, '-I', '-c', entry, str(ROOT/'app'), '--help'], text=True)

@@ -51,7 +51,7 @@ Optional [shared mode](docs/SHARED.md) uses one owner-run coordinator to enforce
 | --- | --- |
 | [Offline demo](demo/demo.svg) | 7 steps, 6/6 invariants. Two competing requests count, but only one reaches generation. A later hold survives a restart and is reconciled. |
 | [Accounting scorecard](evals/README.md) | 10/10 cases and 82/82 effect checks with a fake provider. Run `python3 -m evals` to reproduce. |
-| [Performance baseline](bench/baseline-ubuntu-x86_64-xeon.json) | 28.30 ms p50 and 99.23 ms p99 gateway-added latency on an 8-vCPU Ubuntu VM. Five trials used 60 timed requests per HTTP path per trial. See the [benchmark method](bench/README.md). |
+| [Current performance baseline](bench/baseline-integration-ubuntu-x86_64.json) | 9.67 ms p50 and 18.55 ms p99 gateway-added latency on an 8-vCPU Ubuntu VM. Five trials used 60 timed requests per path. The extra count round trip, request handling, and four durable commits are still on the measured path. See the [benchmark method](bench/README.md). |
 | [Admission batching](bench/README.md#admission-commit-budget) | 15 to 4 witnessed commits per gateway request. Median gateway-added p50 fell from 22.2 to 11.3 ms and p99 from 35.3 to 21.5 ms across three alternating runs per version on a 2-vCPU Ubuntu VM. |
 | [Release manifest](scripts/release_manifest.py) | Run `python3 scripts/release_manifest.py` to emit source hashes, runtime pins, policy schema, and rollback limits for this checkout. The manifest records test inventory, not pass results. |
 

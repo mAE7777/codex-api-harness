@@ -17,6 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipIf(sys.flags.isolated and not (ROOT/'scripts/check_public.py').exists(),
                  'Reviewed upgrade snapshots contain only the runtime and portable regression sources')
 class ReleaseManifestTests(unittest.TestCase):
+    @unittest.skipUnless((ROOT/'README.md').exists(), 'Source exports need not include README')
+    def test_readme_pins_match_release_sources(self):
+        project = tomllib.loads((ROOT/'pyproject.toml').read_text())
+        for tool, version in {'Docker Sandboxes': _metadata(ROOT)['SBX_VERSION'],
+                              'Python': project['project']['requires-python'].removeprefix('>=')}.items():
+            documented = re.findall(rf'\b{tool} (\d+\.\d+\.\d+)\b', (ROOT/'README.md').read_text())
+            self.assertEqual(set(documented), {version}, tool)
+
     def test_version_metadata_and_changelog(self):
         project = tomllib.loads((ROOT/'pyproject.toml').read_text())
         self.assertIn('version', project['project']['dynamic'])
@@ -55,6 +63,7 @@ class ReleaseManifestTests(unittest.TestCase):
             self.assertGreater(before['evidence']['tests']['discovered'], 0)
             for name, path in [('evals', 'evals/cases.json'),
                                ('benchmarks', 'bench/baseline-ubuntu-x86_64-xeon.json'),
+                               ('benchmarks', 'bench/baseline-integration-ubuntu-x86_64.json'),
                                ('demo', 'demo/demo.svg')]:
                 self.assertEqual(before['evidence'][name]['status'], 'not_run')
                 self.assertIn(path, before['evidence'][name]['sources'])
