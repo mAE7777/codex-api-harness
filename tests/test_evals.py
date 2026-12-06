@@ -2,14 +2,24 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bench.__main__ import run as benchmark
+from bench.__main__ import machine
 from evals.runner import CASES, grade, markdown, score, validate
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_darwin_benchmark_metadata_without_sysctl_on_path(self):
+        with patch('bench.__main__.platform.system', return_value='Darwin'), \
+             patch('bench.__main__.platform.processor', return_value='arm'), \
+             patch.object(Path, 'is_file', return_value=False), \
+             patch.dict('os.environ', {'PATH': '/bin:/usr/bin'}), \
+             patch('bench.__main__.subprocess.run', side_effect=FileNotFoundError('sysctl')):
+            self.assertEqual(machine()['cpu'], 'arm')
+
     def test_all_cases_and_effects_pass(self):
         report = score()
         failures = [case for case in report["results"] if not case["passed"]]

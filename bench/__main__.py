@@ -178,8 +178,13 @@ def machine():
         cpu = next((line.partition(":")[2].strip() for line in info.read_text().splitlines()
                     if line.startswith("model name")), cpu)
     elif platform.system() == "Darwin":
-        result = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True)
-        cpu = result.stdout.strip() if result.returncode == 0 else cpu
+        try:
+            result = subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True)
+        except FileNotFoundError:
+            pass
+        else:
+            if result.returncode == 0:
+                cpu = result.stdout.strip() or cpu
     return {"os": platform.system(), "kernel": platform.release(), "arch": platform.machine(),
             "cpu": cpu, "logical_cpus": os.cpu_count(),
             "available_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count(),
