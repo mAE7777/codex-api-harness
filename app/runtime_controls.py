@@ -222,7 +222,7 @@ class Runtime:
             self.ledger.db.execute("UPDATE runtime_requests SET phase='settled',actual_tokens=?,cost_actual=?,input_tokens=?,output_tokens=?,cached_tokens=?,reasoning_tokens=?,reported_model=?,reported_tier=?,completed=? WHERE id=?",
                 (total,cost,usage['input_tokens'],usage['output_tokens'],subset('input_tokens_details','cached_tokens',usage['input_tokens']),subset('output_tokens_details','reasoning_tokens',usage['output_tokens']),safe(reported.get('model')),safe(reported.get('service_tier')),self.clock(),identity))
         if exceeded:
-            atomic_json(self.ledger.root/'controls-stop.json',{'version':1,'reason':'cost_above_reservation','operation_id':identity})
+            self.ledger.after_commit(lambda:atomic_json(self.ledger.root/'controls-stop.json',{'version':1,'reason':'cost_above_reservation','operation_id':identity}))
             fail('Confirmed usage exceeded its cost reservation. Confirmed cost was retained; further requests are stopped.','cost_above_reservation')
 
     def failed(self, identity, error):

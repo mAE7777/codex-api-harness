@@ -386,7 +386,7 @@ class Ledger:
                 yield
                 return
             self.db.execute("BEGIN IMMEDIATE")
-            self.steps = 0
+            self.steps, self.effects = 0, []
             try: yield
             finally:
                 try:
@@ -396,6 +396,14 @@ class Ledger:
                 except Exception:
                     if self.db.in_transaction: self.db.execute("ROLLBACK")
                     raise
+                effects, self.effects = self.effects, []
+                for effect in effects: effect()
+
+    def after_commit(self, effect):
+        """Run an external effect only once the steps it reports are durable."""
+        with self.mutex:
+            if self.db.in_transaction: self.effects.append(effect)
+            else: effect()
 
     def configure_budget(self, scope, period, ceiling, baseline=0):
         if not all(type(v) is int and v >= 0 for v in (ceiling, baseline)) or baseline > ceiling:

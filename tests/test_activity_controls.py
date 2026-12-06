@@ -183,6 +183,17 @@ class ActivityTests(unittest.TestCase):
         with self.assertRaises(Denied):self.request()
         self.assertEqual(before,len(self.calls))
 
+    def test_cost_stop_is_written_only_after_the_confirmed_cost_is_durable(self):
+        import runtime_controls,sqlite3
+        self.controls(spending=self.spending());self.set_response(input_tokens=0,output_tokens=14)
+        path=self.ledger.db.execute('PRAGMA database_list').fetchone()[2];seen=[]
+        def stop(target,value,write=runtime_controls.atomic_json):
+            with contextlib.closing(sqlite3.connect(f'file:{path}?mode=ro',uri=True)) as db:
+                seen.append(db.execute("SELECT r.phase,r.actual,c.cost_actual FROM requests r JOIN runtime_requests c ON c.request_id=r.id").fetchall())
+            write(target,value)
+        with patch.object(runtime_controls,'atomic_json',stop),self.assertRaises(Denied):self.request()
+        self.assertEqual(seen,[[('settled',14,71)]])
+
     def test_cross_month_unknown_cost_is_not_reset(self):
         from guard import normalize
         from runtime_controls import spending_rows
