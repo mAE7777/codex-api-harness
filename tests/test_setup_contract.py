@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import controller
 from diagnostics import ERROR_REGISTRY, EXPLANATIONS, lookup_error_code
+from guard import Denied, atomic_json
+from harness_tools import defaults as tool_defaults
 from onboarding import READINESS, configure
 from test_install import setup
 
@@ -148,6 +150,13 @@ class ErrorRegistryTests(unittest.TestCase):
                     self.assertIn(anchor, [re.sub(r'[^\w -]', '', title.lower()).replace(' ', '-') for title in headings])
 
 
+def controller_cli(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with patch('sys.argv', ['codex-api', *args]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        returncode = controller.main()
+    return returncode, out.getvalue(), err.getvalue()
+
+
 class DiagnosticCLITests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
@@ -155,10 +164,7 @@ class DiagnosticCLITests(unittest.TestCase):
         self.enterContext(patch.object(controller, 'ROOT', self.root))
 
     def cli(self, *args):
-        out, err = io.StringIO(), io.StringIO()
-        with patch('sys.argv', ['codex-api', *args]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            returncode = controller.main()
-        return returncode, out.getvalue(), err.getvalue()
+        return controller_cli(*args)
 
     def test_explain_code_human_and_json(self):
         code = 'daily_token_limit'
@@ -233,6 +239,107 @@ class DiagnosticCLITests(unittest.TestCase):
             (self.root/'readiness.json').write_text(json.dumps(dict.fromkeys(
                 ('filesystem_tested', 'network_tested', 'host_integrations_absent'), True)))
             self.assertEqual(self.cli('doctor', '--json')[0], 0)
+
+    def test_credentials_json_never_opens_key_and_human_has_next(self):
+        path = self.root/'openai-key.env'
+        sentinel = 'PRIVATE_CREDENTIAL_SENTINEL'
+        path.write_text(sentinel)
+        with patch.object(Path,'open',side_effect=AssertionError('The key file must not be opened')):
+            rc, out, err = self.cli('credentials','--json')
+            self.assertEqual((rc,err),(0,''))
+            self.assertNotIn(sentinel,out)
+            result = json.loads(out)
+            self.assertEqual(set(result),{'path','exists','instructions','next_step'})
+            self.assertEqual(result['path'],str(path))
+            self.assertIs(result['exists'],True)
+            self.assertIn('Do not paste',result['instructions'])
+            human = self.cli('credentials')[1]
+            self.assertNotIn(sentinel,human)
+            self.assertIn('Next: '+result['next_step'],human)
+        path.unlink()
+        self.assertIs(json.loads(self.cli('credentials','--json')[1])['exists'],False)
+
+    def test_help_and_protected_paths_json_and_human_next(self):
+        rc, out, err = self.cli('help','--json')
+        self.assertEqual((rc,err),(0,''))
+        help_result = json.loads(out)
+        self.assertEqual(set(help_result),{'schema_version','commands','exit_codes'})
+        self.assertEqual(help_result['schema_version'],'1.0')
+        self.assertTrue({'help','credentials','protect','status','doctor','explain'} <= set(help_result['commands']))
+        self.assertEqual(help_result['exit_codes'],{'ok':0,'error':1,'usage':2,'interrupted':130})
+        self.assertIn('Next: Run codex-api doctor',self.cli('help')[1])
+        self.assertEqual(json.loads(self.cli('protect','list','--json')[1]),{'protected_paths':[]})
+        atomic_json(self.root/'protected-paths.json',['private/notes.txt'])
+        rc, out, err = self.cli('protect','list','--json')
+        self.assertEqual((rc,err),(0,''))
+        self.assertEqual(json.loads(out),{'protected_paths':['private/notes.txt']})
+        self.assertIn('private/notes.txt\nNext: ',self.cli('protect','list')[1])
+
+    def test_status_next_and_handled_error_exit_codes(self):
+        with (patch.object(controller,'runtime_state',return_value='stopped'),
+              patch.object(controller,'blockers',return_value=[]),
+              patch.object(controller,'quota_snapshot',return_value={}),
+              patch.object(controller,'subscription_unchanged',return_value=True)):
+            self.assertIn('Next: '+ERROR_REGISTRY['gateway_stopped'].next_step,self.cli('status')[1])
+        with (patch.object(controller,'runtime_state',return_value='running'),
+              patch.object(controller,'blockers',return_value=['Startup verification is incomplete']),
+              patch.object(controller,'quota_snapshot',return_value={}),
+              patch.object(controller,'subscription_unchanged',return_value=True)):
+            self.assertIn('Next: Run codex-api doctor',self.cli('status')[1])
+        code = 'quota_history_unknown'
+        with patch.object(controller,'status',side_effect=Denied('Prior usage needs review.',code=code)):
+            rc, out, err = self.cli('usage')
+            self.assertEqual((rc,out),(1,''))
+            self.assertIn('Next: '+ERROR_REGISTRY[code].next_step,err)
+            rc, out, err = self.cli('usage','--json')
+            self.assertEqual((rc,err),(1,''))
+            self.assertEqual(json.loads(out)['code'],code)
+        with patch.object(controller,'status',side_effect=KeyboardInterrupt):
+            rc, out, err = self.cli('status','--json')
+            self.assertEqual((rc,err),(130,''))
+            self.assertEqual(json.loads(out)['status'],'interrupted')
+        with self.assertRaises(SystemExit) as error:
+            self.cli('help','--invalid')
+        self.assertEqual(error.exception.code,2)
+        with self.assertRaises(SystemExit) as error:
+            self.cli('session','native','--invalid')
+        self.assertEqual(error.exception.code,2)
+
+    def test_read_only_team_json_does_not_show_invitation_token(self):
+        owner_state = {'period':'today','revision':7,'members':[],'requests':[]}
+        with patch('shared._owner_call',return_value=owner_state):
+            for action, expected in (
+                ('status',owner_state),('allocations',{'period':'today','revision':7,'members':[]}),
+                ('requests',{'requests':[]}),('reconcile',owner_state)):
+                with self.subTest(action=action):
+                    rc, out, err = self.cli('team',action,'--json')
+                    self.assertEqual((rc,err),(0,''))
+                    self.assertEqual(json.loads(out),expected)
+        invite = self.root/'private-invite.json'
+        sentinel = 'INVITATION_SENTINEL_'*4
+        atomic_json(invite,{'version':1,'coordinator_id':'example','member_id':'member',
+                          'endpoint':'http://127.0.0.1:49189','token':sentinel})
+        atomic_json(self.root/'verification.json',{'openai':{}})
+        rc, out, err = self.cli('team','join','--json','--invite',str(invite),'--inspect')
+        self.assertEqual((rc,err),(0,''))
+        self.assertIn('effective_daily_limits',json.loads(out))
+        self.assertNotIn(sentinel,out)
+        self.assertFalse((self.root/'team-client.json').exists())
+
+    def test_json_flag_does_not_enable_mutations_or_change_positionals(self):
+        for args in (
+            ('policy','template'),('controls','draft',str(self.root/'draft')),('tools','template'),
+            ('checkpoint','create','file'),('extensions','stage','file'),('upgrade','recover'),
+            ('credentials','stage'),('protect','add','file'),('team','join','--invite','file'),
+            ('team','reconcile','--apply=receipt'),('team','reconcile','--templ','report'),
+            ('reconcile','--template','request')):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                self.cli(*args,'--json')
+            self.assertEqual(error.exception.code,2)
+        self.assertEqual(list(self.root.iterdir()),[])
+        rc, out, err = self.cli('policy','check','--','--json')
+        self.assertEqual((rc,out),(1,''))
+        self.assertIn('policy_invalid',err)
 
 
 class SetupContractTests(unittest.TestCase):
@@ -317,6 +424,42 @@ class SetupContractTests(unittest.TestCase):
 
     def install(self):
         return setup.install(self.home,self.project,self.sbx,launcher=self.launcher)
+
+    def test_installed_delegates_accept_explicit_json(self):
+        self.install()
+        (self.home/'openai-key.env').write_text('OPENAI_API_KEY=fake-unit-test-key\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            configure(self.home,['--organization','org-FAKE1','--project','proj_FAKE1','--exclusive-organization',
+                                 '--baseline-a','5','--baseline-b','8'])
+        def invoke(*args):
+            rc, out, err = controller_cli(*args)
+            self.assertEqual((rc,err),(0,''))
+            return json.loads(out)
+
+        with (patch.object(controller,'ROOT',self.home), patch.object(controller,'WORKSPACE',self.project)):
+            policy = invoke('policy','show','--json')
+            draft = self.home/'review-policy.json'
+            atomic_json(draft,policy['policy'])
+            self.assertIs(invoke('policy','check','--json',str(draft))['valid'],True)
+            controls = invoke('start','controls','show','--json')
+            draft = self.home/'review-controls.json'
+            atomic_json(draft,controls)
+            self.assertEqual(invoke('controls','inspect',str(draft),'--json')['controls'],controls)
+            self.assertEqual(invoke('tools','status','--json')['provider_requests'],0)
+            draft = self.home/'review-tools.json'
+            atomic_json(draft,tool_defaults())
+            self.assertEqual(invoke('tools','check',str(draft),'--json')['provider_requests'],0)
+            (self.project/'review.txt').write_text('example')
+            checkpoint = invoke('checkpoint','create','review.txt')['id']
+            self.assertEqual(invoke('checkpoint','list','--json'),{'checkpoints':[checkpoint]})
+            self.assertEqual(invoke('checkpoint','preview',checkpoint,'--json')['changes'][0]['path'],'review.txt')
+            self.assertFalse(invoke('upgrade','list','--json')['activation_pending'])
+            self.assertIs(invoke('extensions','verify','--json')['verified'],True)
+            folder = self.base/'review-skill'
+            folder.mkdir()
+            (folder/'SKILL.md').write_text('---\nname: review-skill\ndescription: Review a release.\n---\nReview local changes.\n')
+            digest = invoke('extensions','stage',str(folder))['digest']
+            self.assertEqual(invoke('extensions','inspect',digest,'--json')['digest'],digest)
 
     def test_uninstalled_json_goldens_and_human_next_and_plan(self):
         golden = {

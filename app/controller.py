@@ -24,6 +24,45 @@ from workspace_policy import check_workspace
 
 from settings import ROOT, WORKSPACE, SBX, NAME, PORT
 
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
+
+COMMANDS = ("status", "usage", "doctor", "explain", "reconcile", "help", "start", "pause", "stop", "login", "prepare", "reset", "retire", "configure", "credentials", "billing", "policy", "team", "extensions", "protect", "upgrade", "report", "session", "controls", "output", "checkpoint", "tools")
+JSON_READS = {
+    'policy': {'show','check'}, 'controls': {'show','inspect'},
+    'team': {'status','allocations','requests'}, 'extensions': {'inspect','verify'},
+    'tools': {'status','check'}, 'checkpoint': {'list','preview'}, 'upgrade': {'list'},
+}
+
+
+def json_delegate_args(command, args):
+    options = args[:args.index('--')] if '--' in args else args
+    if options.count('--json')!=1: return args
+    action = args[0]
+    read_only = (action in JSON_READS.get(command,()) or
+                 command=='team' and (args==['reconcile','--json'] or
+                                      action=='join' and '--inspect' in options))
+    if not read_only: return args
+    index = options.index('--json')
+    return args[:index]+args[index+1:]
+
+
+def cli_error(message, *, as_json, code=None, next_step='Run codex-api doctor.', exit_code=EXIT_ERROR):
+    guide = explain_code(code) if code else None
+    if guide and guide['registered']: next_step = guide['next_step']
+    if as_json:
+        if SECRET.search(message): message = 'Error details withheld; review the next step locally.'
+        print(json.dumps({'status':'interrupted' if exit_code==EXIT_INTERRUPTED else 'error',
+                          'code':code if guide and guide['registered'] else None,
+                          'message':guide['meaning'] if guide and guide['registered'] else message,
+                          'next_step':next_step}))
+    else:
+        print(('API Codex: ['+code+'] ' if code else '')+message,file=sys.stderr)
+        print('Next: '+next_step,file=sys.stderr)
+    return exit_code
+
 
 def clean_env():
     return {k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "TERM"}}
@@ -208,6 +247,14 @@ def status(as_json=False, usage_only=False):
     for item in result['startup_blockers']: print('Startup check: '+item)
     if result.get('quota_error'): print('Quota: ['+result['quota_error']+'] Run codex-api doctor.')
     if 'last_error' in result: print('Last error (historical): ['+result['last_error']['code']+'] '+result['last_error']['message'])
+    if result.get('quota_error'):
+        print('Next: '+explain_code(result['quota_error'])['next_step'])
+    elif result['startup_blockers'] or result['mode'] not in {'running','stopped','stopping'}:
+        print('Next: Run codex-api doctor before starting the dedicated environment.')
+    elif result['mode']=='stopping':
+        print('Next: Wait for the current session to exit, then run codex-api status.')
+    elif result['mode']=='stopped':
+        print('Next: '+explain_code('gateway_stopped')['next_step'])
     return result
 
 
@@ -437,13 +484,21 @@ def retire():
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["status", "usage", "doctor", "explain", "reconcile", "help", "start", "pause", "stop", "login", "prepare", "reset", "retire", "configure", "credentials", "billing", "policy", "team", "extensions", "protect", "upgrade", "report", "session", "controls", "output", "checkpoint", "tools"])
+    parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("agent_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     # Pre-0.3 launchers route unknown words through start; retain that launcher
     # verbatim while recognizing the new owner-only policy command here.
     if args.command=='start' and args.agent_args[:1] and args.agent_args[0] in {'policy','report','session','controls','output','checkpoint','tools'}:args.command=args.agent_args.pop(0)
-    if args.agent_args and args.command not in {'start','doctor','explain','reconcile','configure','prepare','billing','policy','credentials','team','extensions','protect','upgrade','report','session','controls','output','checkpoint','tools'} and not (args.command in {'status','usage'} and args.agent_args==['--json']): parser.error("This maintenance command does not accept these arguments")
+    if args.agent_args and args.command not in {'start','doctor','explain','reconcile','configure','prepare','billing','policy','credentials','team','extensions','protect','upgrade','report','session','controls','output','checkpoint','tools'} and not (args.command in {'status','usage','help'} and args.agent_args==['--json']): parser.error("This maintenance command does not accept these arguments")
+    json_args = json_delegate_args(args.command,args.agent_args)
+    as_json = json_args!=args.agent_args or (
+        args.command in {'status','usage','help','credentials'} and args.agent_args==['--json'] or
+        args.command in {'doctor','explain','reconcile','report'} and '--json' in args.agent_args or
+        args.command=='session' and args.agent_args[:1] in (['list'],['handoff'],['native']) and '--json' in args.agent_args or
+        args.command=='extensions' and args.agent_args[:1]==['list'] and '--json' in args.agent_args or
+        args.command=='protect' and args.agent_args==['list','--json'])
+    args.agent_args = json_args
     try:
         if (ROOT/'policy-pending.json').exists() and args.command not in {'policy','status','usage','doctor','explain','stop','pause','help'}:raise Denied('Repeat the original reviewed policy apply before changing this installation.',code='policy_change_pending')
         if (ROOT/'upgrade-pending.json').exists() and args.command not in {'upgrade','status','usage','doctor','explain','stop','pause','help'}:
@@ -454,7 +509,7 @@ def main():
             command(ROOT,args.agent_args)
         elif args.command=='session':
             if args.agent_args[:1]==['native']:
-                if args.agent_args not in (['native'],['native','--json']):raise Denied('Use session native [--json].')
+                if args.agent_args not in (['native'],['native','--json']):parser.error('Use session native [--json].')
                 integrity()
                 if owned_sandbox() is None:raise Denied('The owned API sandbox is missing.')
                 return subprocess.run([str(SBX),'exec',NAME,'/usr/local/bin/codex-api-entrypoint','sandbox','-P','codex_api_workspace','--include-managed-config','-C',str(WORKSPACE),'--','python3','-I','/usr/local/bin/codex-api','session',*args.agent_args],env=clean_env()).returncode
@@ -477,7 +532,7 @@ def main():
             return result.returncode
         elif args.command=='doctor':
             if len(args.agent_args)!=len(set(args.agent_args)) or set(args.agent_args)-{'--json','--bundle'}: parser.error('doctor accepts --json and --bundle')
-            return 0 if doctor(as_json='--json' in args.agent_args,bundle='--bundle' in args.agent_args)['passed'] else 1
+            return EXIT_OK if doctor(as_json=as_json,bundle='--bundle' in args.agent_args)['passed'] else EXIT_ERROR
         elif args.command=='explain':
             explain_parser=argparse.ArgumentParser(prog='codex-api explain')
             selection=explain_parser.add_mutually_exclusive_group()
@@ -488,18 +543,20 @@ def main():
             options=explain_parser.parse_args(args.agent_args)
             explain(options.code,as_json=options.json,list_codes=options.list)
         elif args.command=='reconcile':
+            if as_json and any(option.startswith('--t') and '--template'.startswith(option.split('=',1)[0]) for option in args.agent_args):
+                parser.error('reconcile --template does not support --json; use reconcile --json to inspect.')
             from recovery import command
             command(ROOT,args.agent_args)
         elif args.command=='configure':
             from onboarding import command
             command(ROOT,args.agent_args)
         elif args.command=='credentials':
-            if args.agent_args:
+            if args.agent_args and not as_json:
                 from maintenance import rotation
                 rotation(ROOT,args.agent_args)
             else:
                 from onboarding import credentials_location
-                credentials_location(ROOT)
+                credentials_location(ROOT,as_json=as_json)
         elif args.command=='team':
             if args.agent_args[:1]==['join']:
                 from team_client import command
@@ -524,8 +581,16 @@ def main():
             result=command(ROOT,args.agent_args)
             if isinstance(result,dict) and result.get('changed'):prepare()
         elif args.command=='protect':
-            from maintenance import protect
-            if protect(ROOT,args.agent_args):prepare()
+            if args.agent_args in (['list'],['list','--json']):
+                from workspace_policy import protected_paths
+                paths=protected_paths(ROOT)
+                if as_json:print(json.dumps({'protected_paths':paths},indent=2))
+                else:
+                    print('\n'.join(paths) if paths else 'No additional protected paths. Built-in credential protections remain enabled.')
+                    print('Next: Use codex-api protect add RELATIVE_PATH to hide an exact workspace path.')
+            else:
+                from maintenance import protect
+                if protect(ROOT,args.agent_args):prepare()
         elif args.command=='upgrade':
             from releases import command
             result=command(ROOT,args.agent_args,announce_prepare=False)
@@ -536,7 +601,7 @@ def main():
                 wrapper=ROOT/'bin/codex-api'
                 completed=subprocess.run([str(wrapper),'prepare'],env=clean_env())
                 if completed.returncode:
-                    print('Sandbox preparation failed. Requests remain blocked. Run codex-api prepare to retry.',file=sys.stderr,flush=True)
+                    print('Sandbox preparation failed. Requests remain blocked.\nNext: Run codex-api prepare to retry.',file=sys.stderr,flush=True)
                 else:print('API sandbox ready. Run codex-api to continue.',flush=True)
                 return completed.returncode
         elif args.command=='policy':
@@ -548,7 +613,12 @@ def main():
         elif args.command=='billing':
             from onboarding import billing
             billing(ROOT,args.agent_args)
-        elif args.command=='help':print('Start: codex-api [Codex arguments or subcommand]\nResume: codex-api resume --last\nDaily usage: codex-api usage (also available as !codex-api usage inside the CLI)\nRequest details: codex-api report [--json]\nRecovery: codex-api session list/handoff/native; codex-api reconcile (read-only by default)\nDiagnostics: codex-api doctor; codex-api explain CODE; codex-api explain permissions/network\nApproved settings: codex-api policy show; codex-api controls show\nOptional output: codex-api output run -- COMMAND; codex-api output show RECORD_ID\nOptional file undo: codex-api checkpoint create FILE; codex-api checkpoint preview ID\nReviewed tools: codex-api tools status\nReviewed skills: codex-api extensions list\nUpdates: codex-api upgrade list\nDetails: codex-api status\nExit: Ctrl+C when idle or /quit; cleanup is automatic\nBackup stop: codex-api stop (from another terminal or after the original terminal closes)')
+        elif args.command=='help':
+            if as_json:
+                print(json.dumps({'schema_version':'1.0','commands':COMMANDS,'exit_codes':{
+                    'ok':EXIT_OK,'error':EXIT_ERROR,'usage':EXIT_USAGE,'interrupted':EXIT_INTERRUPTED}},indent=2))
+            else:
+                print('Start: codex-api [Codex arguments or subcommand]\nResume: codex-api resume --last\nDaily usage: codex-api usage (also available as !codex-api usage inside the CLI)\nRequest details: codex-api report [--json]\nRecovery: codex-api session list/handoff/native; codex-api reconcile (read-only by default)\nDiagnostics: codex-api doctor; codex-api explain CODE; codex-api explain permissions/network\nApproved settings: codex-api policy show; codex-api controls show\nOptional output: codex-api output run -- COMMAND; codex-api output show RECORD_ID\nOptional file undo: codex-api checkpoint create FILE; codex-api checkpoint preview ID\nReviewed tools: codex-api tools status\nReviewed skills: codex-api extensions list\nUpdates: codex-api upgrade list\nDetails: codex-api status\nExit: Ctrl+C when idle or /quit; cleanup is automatic\nBackup stop: codex-api stop (from another terminal or after the original terminal closes)\nNext: Run codex-api doctor to check local readiness.')
         elif args.command == "pause": (ROOT / "paused").touch(mode=0o600, exist_ok=True); print("New requests are blocked. Usage from requests already sent will still be recorded.")
         elif args.command == "stop": stop(); print("Dedicated environment stopped.")
         elif args.command == "login": subprocess.run([str(SBX), "login"], env=clean_env(), check=True)
@@ -559,19 +629,17 @@ def main():
         elif args.command == "retire": retire()
         elif args.command == "start": start(args.agent_args)
     except KeyboardInterrupt:
-        print('API Codex exited.',file=sys.stderr);return 130
+        return cli_error('API Codex exited.',as_json=as_json,exit_code=EXIT_INTERRUPTED)
     except subprocess.CalledProcessError as error:
-        print("API Codex: a sandbox operation failed (status "+str(error.returncode)+"). No provider fallback was used.", file=sys.stderr)
-        return 1
+        return cli_error('A sandbox operation failed (status '+str(error.returncode)+'). No provider fallback was used.',as_json=as_json)
     except Denied as error:
-        print(('API Codex: ['+error.code+'] ' if error.code else '')+str(error), file=sys.stderr)
-        return 1
+        return cli_error(str(error),as_json=as_json,code=error.code)
     except PolicyError as error:
-        print('API Codex policy: '+str(error)+' Run codex-api policy show or follow SETUP.md; no request was sent.',file=sys.stderr);return 1
+        return cli_error('Policy: '+str(error)+' No request was sent.',as_json=as_json,
+                         next_step='Run codex-api policy show or follow SETUP.md.')
     except (OSError, ValueError, KeyError, sqlite3.Error):
-        print('API Codex: local state is unavailable. Run codex-api doctor; no usage was reset.',file=sys.stderr)
-        return 1
-    return 0
+        return cli_error('Local state is unavailable; no usage was reset.',as_json=as_json)
+    return EXIT_OK
 
 
 if __name__ == "__main__": raise SystemExit(main())

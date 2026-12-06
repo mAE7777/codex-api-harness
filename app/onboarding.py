@@ -387,10 +387,18 @@ def configure(root, args):
         print('API charges are allowed. Local token limits are not a dollar cap or a free-eligibility guarantee.')
 
 
-def credentials_location(root):
-    print('OpenAI key file: '+str(root/'openai-key.env'))
-    print('Fill OPENAI_API_KEY locally. Do not paste it into chat or put it in the workspace.')
-    print('Only OpenAI is needed for the initial setup. Search providers stay disabled.')
+def credentials_location(root, *, as_json=False):
+    path = root/'openai-key.env'
+    exists = not path.is_symlink() and path.is_file()
+    instructions = 'Fill OPENAI_API_KEY locally. Do not paste it into chat or put it in the workspace.'
+    next_step = 'Run codex-api doctor after saving the key locally.' if exists else 'Follow SETUP.md to locate or restore the private key file.'
+    if as_json:
+        print(json.dumps({'path':str(path),'exists':exists,'instructions':instructions,'next_step':next_step},indent=2))
+    else:
+        print('OpenAI key file: '+str(path))
+        print(instructions)
+        print('Only OpenAI is needed for the initial setup. Search providers stay disabled.')
+        print('Next: '+next_step)
 
 
 def billing(root,args):
