@@ -5,7 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +16,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 
 from demo.scenario import run_demo
 from diagnostics import explanation
+import gateway
 
 
 class DemoReceiptTests(unittest.TestCase):
@@ -57,6 +60,46 @@ class DemoReceiptTests(unittest.TestCase):
                 self.assertTrue(item['summary'])
                 self.assertTrue(item['next_step'])
                 self.assertEqual(item, {'status':item['status'], **explanation(item['code'])})
+
+    def test_sequential_denials_wait_for_previous_handler_to_release_admission(self):
+        make_server = gateway.make_server
+        reached_delayed_reply = threading.Event()
+
+        def delayed_server(*args, **kwargs):
+            server = make_server(*args, **kwargs)
+            lock = server.broker.admission
+            reply = server.RequestHandlerClass.reply
+            denial_pending = threading.Event()
+            next_lock_attempt = threading.Event()
+
+            class AdmissionProbe:
+                def acquire(self, blocking=True, timeout=-1):
+                    if blocking and denial_pending.is_set():
+                        next_lock_attempt.set()
+                    acquired = lock.acquire(blocking, timeout)
+                    if not blocking and denial_pending.is_set():
+                        next_lock_attempt.set()
+                    return acquired
+
+                def release(self): lock.release()
+
+            def delayed_reply(handler, status, body):
+                is_model_denial = body.get('error', {}).get('code') == 'model_not_allowed'
+                if is_model_denial: denial_pending.set()
+                reply(handler, status, body)
+                if is_model_denial:
+                    if next_lock_attempt.wait(5): reached_delayed_reply.set()
+                    denial_pending.clear()
+
+            server.broker.admission = AdmissionProbe()
+            server.RequestHandlerClass.reply = delayed_reply
+            return server
+
+        with patch.object(gateway,'make_server',side_effect=delayed_server):
+            receipt = run_demo()
+        self.assertTrue(reached_delayed_reply.is_set())
+        denials = next(step.details['denials'] for step in receipt.steps if step.id == 'policy_denials')
+        self.assertEqual([item['code'] for item in denials], ['model_not_allowed','tool_disabled','daily_token_limit'])
 
     def test_concurrent_reservations_cannot_overspend(self):
         race = self.steps['concurrent_overspend'].details

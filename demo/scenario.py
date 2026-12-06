@@ -118,7 +118,7 @@ def _gateway(root, ledger, provider):
     server = gateway.make_server(root, ledger, port=0, transport=provider.transport)
     server.broker.clock = _clock
     with running_server(server):
-        yield server.server_port
+        yield server
 
 
 def _request(port, input_text, maximum, **overrides):
@@ -131,6 +131,18 @@ def _request(port, input_text, maximum, **overrides):
             if response.getheader('Content-Type') == 'text/event-stream':
                 return response.status, [json.loads(line[6:]) for line in raw.splitlines() if line.startswith(b'data: ')]
             return response.status, json.loads(raw)
+
+
+def _await_admission_release(server):
+    admission = server.broker.admission
+    _check(admission.acquire(timeout=TIMEOUT), 'gateway admission did not release after response')
+    admission.release()
+
+
+def _sequential_request(server, input_text, maximum, **overrides):
+    response = _request(server.server_port, input_text, maximum, **overrides)
+    _await_admission_release(server)
+    return response
 
 
 def _denial(response, expected_status, expected_code, *, required=None):
@@ -147,10 +159,10 @@ def _reservation(root, phase):
         return db.execute('SELECT reserved,actual FROM requests WHERE phase=?', (phase,)).fetchone()
 
 
-def _race(root, ledger, provider, primary_port, reviewed_policy):
+def _race(root, ledger, provider, primary, reviewed_policy):
     count_before, dispatch_before = provider.calls(COUNT), provider.calls(RESPONSES)
-    with _gateway(root, ledger, provider) as secondary_port, ThreadPoolExecutor(max_workers=2) as workers:
-        futures = [workers.submit(_request, port, 'race', 40) for port in (primary_port, secondary_port)]
+    with _gateway(root, ledger, provider) as secondary, ThreadPoolExecutor(max_workers=2) as workers:
+        futures = [workers.submit(_request, listener.server_port, 'race', 40) for listener in (primary,secondary)]
         try:
             done, pending = wait(futures, timeout=TIMEOUT, return_when=FIRST_COMPLETED)
             _check(len(done) == len(pending) == 1, 'expected one denial while the winner is parked')
@@ -160,6 +172,7 @@ def _race(root, ledger, provider, primary_port, reviewed_policy):
         finally:
             provider.release_race.set()
         status, response = pending.pop().result(timeout=TIMEOUT)
+    _await_admission_release(primary)
     dispatches = provider.calls(RESPONSES)-dispatch_before
     counted = provider.calls(COUNT)-count_before
     _check(status == 200 and gateway.terminal_tokens(response['usage']) == 30, 'race winner did not settle at 30')
@@ -222,8 +235,8 @@ def run_demo() -> DemoReceipt:
                 ledger.configure_budget('openai:'+POOL, INSTANT.date().isoformat(), policy.limits(approved)[POOL])
                 ledger.pause(False)
                 steps.append(StepResult('policy_review', _snapshot(root, approved), review))
-                with _gateway(root, ledger, provider) as port:
-                    status, response = _request(port, 'settle', 20)
+                with _gateway(root, ledger, provider) as server:
+                    status, response = _sequential_request(server, 'settle', 20)
                     _check(status == 200, 'first request was not admitted')
                     reserved, settled = _reservation(root, 'settled')
                     actual = gateway.terminal_tokens(response['usage'])
@@ -233,20 +246,20 @@ def run_demo() -> DemoReceipt:
                         'released_tokens':reserved-settled}))
 
                     count_before, dispatch_before = provider.calls(COUNT), provider.calls(RESPONSES)
-                    denials = [_denial(_request(port, 'blocked', 20, model='gpt-5.4-pro'), 403, 'model_not_allowed'),
-                               _denial(_request(port, 'blocked', 20, tools=[{'type':'web_search'}]), 403, 'tool_disabled'),
-                               _denial(_request(port, 'blocked', 90), 429, 'daily_token_limit')]
+                    denials = [_denial(_sequential_request(server, 'blocked', 20, model='gpt-5.4-pro'), 403, 'model_not_allowed'),
+                               _denial(_sequential_request(server, 'blocked', 20, tools=[{'type':'web_search'}]), 403, 'tool_disabled'),
+                               _denial(_sequential_request(server, 'blocked', 90), 429, 'daily_token_limit')]
                     counts, dispatches = provider.calls(COUNT)-count_before, provider.calls(RESPONSES)-dispatch_before
                     _check(counts == dispatches == 0, 'a policy denial sent upstream traffic')
                     steps.append(StepResult('policy_denials', _snapshot(root, approved), {
                         'counted':counts, 'generation_dispatches':dispatches, 'denials':denials}))
 
-                    race = _race(root, ledger, provider, port, approved)
+                    race = _race(root, ledger, provider, server, approved)
                     after_race = _snapshot(root, approved)
                     _check(after_race == LedgerSnapshot(100,48,0,52,0), 'unexpected balance after race')
                     steps.append(StepResult('concurrent_overspend', after_race, race))
 
-                    status, events = _request(port, 'interrupt', 30, stream=True)
+                    status, events = _sequential_request(server, 'interrupt', 30, stream=True)
                     event_types = [event['type'] for event in events]
                     _check(status == 200 and event_types == ['response.output_text.delta','response.failed'],
                            'expected a partial delta followed by a terminal failure')
@@ -257,10 +270,10 @@ def run_demo() -> DemoReceipt:
                            'stream failure did not retain the full reservation')
 
             with closing(guard.Ledger(root/'state', clock=_clock)) as restarted:
-                with _gateway(root, restarted, provider) as port:
+                with _gateway(root, restarted, provider) as server:
                     restored = _snapshot(root, approved)
                     dispatch_before = provider.calls(RESPONSES)
-                    retry = _denial(_request(port, 'retry', 10), 429, 'daily_token_limit', required=20)
+                    retry = _denial(_sequential_request(server, 'retry', 10), 429, 'daily_token_limit', required=20)
                     survived = restored == held == _snapshot(root, approved)
                     _check(survived and provider.calls(RESPONSES) == dispatch_before, 'restart lost the hold')
             steps.append(StepResult('mid_stream_loss_and_restart', restored, {
