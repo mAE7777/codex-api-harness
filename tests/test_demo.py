@@ -194,5 +194,24 @@ class DemoCLITests(unittest.TestCase):
         for host_path in (b'/home/', b'/Users/', b'/tmp/'):
             self.assertNotIn(host_path,data)
 
+    def test_svg_rows_share_monospace_style_and_preserve_terminal_spacing(self):
+        svg = ElementTree.fromstring(SVG.read_bytes())
+        ns = {'svg':'http://www.w3.org/2000/svg'}
+        style = svg.find('svg:style',ns).text
+        self.assertRegex(style,r'\.terminal-text\s*\{[^}]*font-family:\s*[^;}]*monospace\s*;')
+        self.assertRegex(style,r'\.terminal-text\s*\{[^}]*font-size:\s*14px\s*;')
+        self.assertRegex(style,r'\.terminal-text\s*\{[^}]*white-space:\s*pre\s*;')
+        rows = svg.findall('.//svg:text',ns)
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(row.get('class'),'terminal-text')
+            self.assertEqual(row.get('{http://www.w3.org/XML/1998/namespace}space'),'preserve')
+        lines = [''.join(row.itertext()) for row in rows]
+        self.assertIn('         allowlist.',lines)
+        self.assertIn('         output reservation.',lines)
+        balances = [line.index(' settled /') for line in lines if ' settled /' in line]
+        self.assertEqual(len(balances),7)
+        self.assertEqual(len(set(balances)),1)
+
 
 if __name__ == '__main__': unittest.main()

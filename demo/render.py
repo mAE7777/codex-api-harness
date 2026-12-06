@@ -109,18 +109,21 @@ def render_svg(receipt: DemoReceipt, *, title: str = 'python3 demo/run.py') -> s
         f'height="{height}" role="img" aria-labelledby="terminal-title terminal-desc">',
         f'<title id="terminal-title">{escape(title)}</title>',
         '<desc id="terminal-desc">Terminal transcript of the offline Codex API Harness demo.</desc>',
+        '<style>.terminal-text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; '
+        'font-size: 14px; white-space: pre; }</style>',
         f'<rect x="0.5" y="0.5" width="{width-1}" height="{height-1}" rx="12" fill="#0d1117" stroke="#30363d"/>',
         f'<path d="M 1 {top} H {width-1}" stroke="#30363d"/>',
         '<circle cx="22" cy="22" r="5" fill="#ff7b72"/>',
         '<circle cx="39" cy="22" r="5" fill="#e3b341"/>',
         '<circle cx="56" cy="22" r="5" fill="#7ee787"/>',
-        '<g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" '
-        'font-size="14" fill="#e6edf3" xml:space="preserve">',
-        f'<text x="{width/2:g}" y="27" text-anchor="middle" fill="#a8b3c2">{escape(title)}</text>',
+        '<g fill="#e6edf3">',
+        f'<text class="terminal-text" xml:space="preserve" x="{width/2:g}" y="27" '
+        f'text-anchor="middle" fill="#a8b3c2">{escape(title)}</text>',
     ]
     for row, (spans, columns) in enumerate(lines):
         if columns:
             baseline = top+vertical+14+row*leading
-            svg.append(f'<text x="{horizontal}" y="{baseline}" textLength="{columns*cell}" '
+            svg.append(f'<text class="terminal-text" xml:space="preserve" '
+                       f'x="{horizontal}" y="{baseline}" textLength="{columns*cell}" '
                        f'lengthAdjust="spacingAndGlyphs">{spans}</text>')
     return '\n'.join([*svg, '</g>', '</svg>', ''])
