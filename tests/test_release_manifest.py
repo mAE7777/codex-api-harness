@@ -84,6 +84,16 @@ class ReleaseManifestTests(unittest.TestCase):
             self.assertIn(b'Release manifest differs', stale.stderr)
 
             guest.write_bytes(guest_original)
+            cases = export/'evals/cases.json'
+            original_cases = cases.read_bytes()
+            case_data = json.loads(original_cases)
+            case_data[0]['id'] += '-changed'
+            cases.write_text(json.dumps(case_data))
+            stale = run(export, '--check', output)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn(b'Release manifest differs', stale.stderr)
+            cases.write_bytes(original_cases)
+
             metadata = export/'pyproject.toml'
             metadata.write_bytes(metadata.read_bytes()+b'\n')
             stale = run(export, '--check', output)

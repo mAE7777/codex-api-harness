@@ -79,7 +79,9 @@ def manifest():
     evidence = {'tests': {'command': 'python3 scripts/check.py', 'discovered': suite.countTestCases(), 'status': 'not_run'}}
     for name, directory in EVIDENCE_DIRS.items():
         sources = [path.as_posix() for path in paths if path.parts[0] == directory]
-        evidence[name] = {'status': 'not_run', 'sources': sources} if sources else {'status': 'none'}
+        evidence[name] = {'status': 'not_run', 'sources': sources,
+                          'sha256': {path: digest((ROOT/path).read_bytes()) for path in sources}
+                          } if sources else {'status': 'none'}
     return {
         'manifest_schema_version': 1,
         'version': pins['VERSION'],
