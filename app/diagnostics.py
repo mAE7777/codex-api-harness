@@ -1,4 +1,5 @@
 """Credential-free explanations for local policy and API failures."""
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +19,16 @@ class ErrorCodeEntry:
                 'next_step':self.next_step, 'docs_anchor':self.docs_anchor, 'source':self.source}
 
 
-ERROR_REGISTRY: dict[str, ErrorCodeEntry] = {entry.code: entry for entry in (
+def _build_registry(entries: Iterable[ErrorCodeEntry]) -> dict[str, ErrorCodeEntry]:
+    registry: dict[str, ErrorCodeEntry] = {}
+    for entry in entries:
+        if entry.code in registry:
+            raise ValueError(f'Duplicate error code: {entry.code}')
+        registry[entry.code] = entry
+    return registry
+
+
+ERROR_REGISTRY: dict[str, ErrorCodeEntry] = _build_registry((
     ErrorCodeEntry('api_connection_failed', 'The API connection failed.', 'Check connectivity. No subscription fallback or automatic retry is used.', OPERATIONS, 'local'),
     ErrorCodeEntry('api_gateway_error', "The gateway enclosed a rejection in a failed response event.", "Look for the specific code in the message or run codex-api explain.", OPERATIONS, 'local'),
     ErrorCodeEntry('api_response_deadline', 'The total generation deadline was exceeded.', 'The connection is closed and unconfirmed usage retains its full reservation.', OPERATIONS, 'local'),
@@ -175,7 +185,7 @@ ERROR_REGISTRY: dict[str, ErrorCodeEntry] = {entry.code: entry for entry in (
     ErrorCodeEntry('usage_above_reservation', 'Actual usage exceeded the reserved maximum.', 'Review the count discrepancy and record confirmed usage with codex-api reconcile. The safety stop remains until investigated.', 'docs/OPERATIONS.md#uncertain-usage', 'local'),
     ErrorCodeEntry('utc_day_transition', 'New model requests pause during the first 15 seconds of the UTC day.', 'Retry manually at 00:00:15 UTC. No model inference was dispatched; an earlier token count may already have occurred.', OPERATIONS, 'local'),
     ErrorCodeEntry('workspace_policy_failed', 'The workspace contains a forbidden path, link, or credential-like filename.', 'Use the startup message to locate the item and move credentials outside the shared workspace.', 'SETUP.md', 'local'),
-)}
+))
 EXPLANATIONS: dict[str, tuple[str, str]] = {code: (entry.meaning, entry.next_step) for code, entry in ERROR_REGISTRY.items()}
 
 

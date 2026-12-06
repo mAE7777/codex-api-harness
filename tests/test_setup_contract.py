@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import controller
-from diagnostics import ERROR_REGISTRY, EXPLANATIONS, lookup_error_code
+from diagnostics import ERROR_REGISTRY, EXPLANATIONS, ErrorCodeEntry, _build_registry, lookup_error_code
 from guard import Denied, atomic_json
 from harness_tools import defaults as tool_defaults
 from onboarding import READINESS, configure
@@ -118,6 +118,12 @@ class ErrorProducers(ast.NodeVisitor):
 
 
 class ErrorRegistryTests(unittest.TestCase):
+    def test_registry_rejects_duplicate_codes(self):
+        first = ErrorCodeEntry('same_code','First meaning','First action','SETUP.md','local')
+        second = ErrorCodeEntry('same_code','Different meaning','Second action','SETUP.md','doctor')
+        with self.assertRaisesRegex(ValueError,'Duplicate error code: same_code'):
+            _build_registry((first,second))
+
     def test_registry_matches_fixed_code_producers_in_both_directions(self):
         sources = {'local':set(), 'doctor':set(), 'external':set()}
         for directory in ('app','kit'):
