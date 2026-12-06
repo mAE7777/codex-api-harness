@@ -792,6 +792,35 @@ class SetupContractTests(unittest.TestCase):
         self.assertTrue(result['installed'])
         self.assertEqual(json.loads((self.home/'settings.json').read_text())['sbx_path'],str(self.home/relative))
 
+    def test_private_bootstrap_install_replays_with_the_same_unusable_runtime(self):
+        relative = Path('vendor/Sbx.app/Contents/MacOS/sbx')
+        self.sbx.chmod(0o600)
+        explicit = self.base/'missing-sbx'
+
+        def bootstrap(stage):
+            runtime = stage/relative
+            runtime.parent.mkdir(parents=True)
+            runtime.write_bytes(self.sbx.read_bytes())
+            runtime.chmod(0o700)
+            return relative
+
+        for runtime in (explicit,None):
+            with self.subTest(runtime=runtime):
+                suffix = 'explicit' if runtime else 'default'
+                home, launcher = self.base/('private-'+suffix), self.base/('launcher-'+suffix)
+                with patch.object(setup,'bootstrap_sbx',side_effect=bootstrap) as run_bootstrap:
+                    args = (home,self.project,runtime)
+                    options = {'bootstrap':True,'launcher':launcher}
+                    self.assertFalse(setup.install(*args,**options)['resumed'])
+                    self.assertTrue(setup.install(*args,**options)['resumed'])
+                    run_bootstrap.assert_called_once()
+                    if runtime:
+                        with self.assertRaisesRegex(ValueError,'runtime binding differs'):
+                            setup.install(*args,launcher=launcher)
+                    (home/relative).write_bytes(b'changed runtime')
+                    with self.assertRaisesRegex(ValueError,'integrity failed'):
+                        setup.install(*args,**options)
+
     def test_recover_json_omits_human_hint(self):
         receipt = {'recovered':True,'private_state_preserved':True}
         with patch('releases.recover',return_value=receipt) as recover:

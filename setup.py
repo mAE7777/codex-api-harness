@@ -144,6 +144,12 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
         if manifest.get('harness_version')!=VERSION:
             raise ValueError('The installed harness version differs. Use a reviewed state-preserving upgrade; nothing was overwritten.')
         requested_sbx=explicit_sbx if explicit_sbx is not None else sbx
+        if sbx is None and bootstrap:
+            saved_sbx=Path(settings['sbx_path'])
+            if (saved_sbx.is_relative_to(root/'vendor')
+                and str(saved_sbx.relative_to(root)) in manifest['files']
+                and _executable_runtime(saved_sbx)==saved_sbx):
+                requested_sbx=saved_sbx
         if requested_sbx is not None and settings['sbx_path']!=str(requested_sbx):
             raise ValueError('The installed runtime binding differs. No executable or state was replaced.')
         if settings['workspace']!=str(workspace) or settings['gateway_port']!=port:
