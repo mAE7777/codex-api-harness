@@ -311,6 +311,26 @@ class DiagnosticCLITests(unittest.TestCase):
             self.cli('session','native','--invalid')
         self.assertEqual(error.exception.code,2)
 
+    def test_policy_check_preserves_field_error_and_registry_guidance(self):
+        from policy import legacy
+        draft = self.root/'draft.json'
+        policy = legacy()
+        policy['defaults']['output_token_cap'] = 0
+        atomic_json(draft,policy)
+        rc, out, err = self.cli('policy','check',str(draft),'--json')
+        self.assertEqual((rc,err),(1,''))
+        result = json.loads(out)
+        entry = ERROR_REGISTRY['policy_invalid']
+        self.assertEqual(result['code'],entry.code)
+        self.assertIn('Output reservation cap must be an integer between',result['message'])
+        self.assertEqual((result['meaning'],result['next_step'],result['docs_anchor']),
+                         (entry.meaning,entry.next_step,entry.docs_anchor))
+        rc, out, err = self.cli('policy','check',str(draft))
+        self.assertEqual((rc,out),(1,''))
+        self.assertIn(result['message'],err)
+        self.assertIn('Next: '+entry.next_step,err)
+        self.assertIn('Docs: '+entry.docs_anchor,err)
+
     def test_read_only_team_json_does_not_show_invitation_token(self):
         owner_state = {'period':'today','revision':7,'members':[],'requests':[]}
         with patch('shared._owner_call',return_value=owner_state):

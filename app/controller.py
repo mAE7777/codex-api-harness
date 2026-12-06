@@ -52,15 +52,18 @@ def json_delegate_args(command, args):
 def cli_error(message, *, as_json, code=None, next_step='Run codex-api doctor.', exit_code=EXIT_ERROR):
     guide = explain_code(code) if code else None
     if guide and guide['registered']: next_step = guide['next_step']
+    if SECRET.search(message): message = 'Error details withheld; review the next step locally.'
     if as_json:
-        if SECRET.search(message): message = 'Error details withheld; review the next step locally.'
-        print(json.dumps({'status':'interrupted' if exit_code==EXIT_INTERRUPTED else 'error',
-                          'code':code if guide and guide['registered'] else None,
-                          'message':guide['meaning'] if guide and guide['registered'] else message,
-                          'next_step':next_step}))
+        result = {'status':'interrupted' if exit_code==EXIT_INTERRUPTED else 'error',
+                  'code':code if guide and guide['registered'] else None,
+                  'message':message, 'next_step':next_step}
+        if guide and guide['registered']:
+            result.update(meaning=guide['meaning'],docs_anchor=guide['docs_anchor'])
+        print(json.dumps(result))
     else:
         print(('API Codex: ['+code+'] ' if code else '')+message,file=sys.stderr)
         print('Next: '+next_step,file=sys.stderr)
+        if guide and guide['registered']: print('Docs: '+guide['docs_anchor'],file=sys.stderr)
     return exit_code
 
 
