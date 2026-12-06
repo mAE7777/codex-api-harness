@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import threading
@@ -17,6 +16,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from demo.scenario import run_demo
 from diagnostics import explanation
 import gateway
+from tests import run_child
 
 
 class DemoReceiptTests(unittest.TestCase):
@@ -130,9 +130,8 @@ class DemoCLITests(unittest.TestCase):
         env.pop('PYTHONPATH',None)
         env.pop('NO_COLOR',None)
         if no_color is not None: env['NO_COLOR'] = no_color
-        entrypoint = [str(ROOT/'demo/run.py')] if direct else ['-m','demo.run']
-        result = subprocess.run([sys.executable,'-B',*entrypoint,*args],cwd=ROOT,env=env,
-                                capture_output=True,timeout=30)
+        entrypoint = ['script', str(ROOT/'demo/run.py')] if direct else ['-m','demo.run']
+        result = run_child(entrypoint,args,cwd=ROOT,env=env,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         self.assertEqual(result.stderr,b'')
         return result.stdout

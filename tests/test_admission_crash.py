@@ -1,6 +1,5 @@
 """Abrupt exits at each gateway commit point keep exactly the promised ledger state."""
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 from evals.lab import COUNT, GENERATE, NOON, PAYLOAD, context_lab
 from guard import Denied, Ledger
+from tests import run_child
 
 CRASH_EXIT = 73
 
@@ -48,8 +48,8 @@ class AdmissionCrashPoints(unittest.TestCase):
     def crash(self, point):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        result = subprocess.run([sys.executable, "-m", "tests.test_admission_crash", "crash", directory.name, point],
-                                cwd=ROOT, capture_output=True, text=True, timeout=20)
+        result = run_child(["-m", "tests.test_admission_crash"], ["crash", directory.name, point],
+                           cwd=ROOT, timeout=20, text=True)
         self.assertEqual((result.returncode, result.stderr), (CRASH_EXIT, ""))
         return Path(directory.name) / "state"
 

@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -24,6 +23,7 @@ from policy import digest, legacy, limits, verify_guest
 from recovery import command as reconcile, inspect
 from runtime_controls import Runtime, command, defaults, ensure_schema
 from shared import MemberBroker, Team, command as team_command
+from tests import run_child
 from tests.test_guard import Connection, Response
 
 
@@ -137,14 +137,13 @@ class CrashRecovery(unittest.TestCase):
     def crash(self, point):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        child = subprocess.run([sys.executable, '-m', 'tests.test_crash_recovery', temporary.name, point],
-                               cwd=ROOT, capture_output=True, text=True, timeout=15)
+        child = run_child(['-m', 'tests.test_crash_recovery'], [temporary.name, point], cwd=ROOT, timeout=15, text=True)
         self.assertEqual(child.returncode, 73, child.stderr)
         return Path(temporary.name)
 
     def cli(self, root, *args):
-        return subprocess.run([sys.executable, '-m', 'tests.test_crash_recovery', str(root), 'cli', *args],
-                              cwd=ROOT, capture_output=True, text=True, timeout=15)
+        return run_child(['-m', 'tests.test_crash_recovery'], [str(root), 'cli', *args],
+                         cwd=ROOT, timeout=15, text=True)
 
     def test_reviewed_witness_repair_unblocks_pending_policy_apply(self):
         root = self.crash('policy-witness')
