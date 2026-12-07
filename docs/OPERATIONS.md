@@ -6,7 +6,9 @@ For request-level usage, run budgets, error pauses, storage checks, API session 
 
 | Need | Command |
 |---|---|
-| Start | `codex-api` |
+| List commands | `codex-api help` |
+| Start from the selected project | `codex-api start` or `codex-api` |
+| Check the local environment and budget | `codex-api status` |
 | Resume last API session | `codex-api resume --last` |
 | Remaining tokens per pool | `codex-api usage` or `!codex-api usage` inside Codex |
 | Machine-readable usage | `codex-api usage --json` |
@@ -64,7 +66,7 @@ If a key was exposed, revoke it in the provider account first. Editing a local f
 codex-api reconcile --template REQUEST_ID
 ```
 
-Fill the generated private receipt using completed-request evidence, then exit the API session:
+Fill the generated private receipt using completed-request evidence, then exit the API session and stop the gateway:
 
 ```sh
 codex-api reconcile --apply PRIVATE_RECEIPT_PATH
@@ -72,9 +74,15 @@ codex-api reconcile --apply PRIVATE_RECEIPT_PATH
 
 Record actual usage, confirm no usage, or conservatively keep the full consumed reservation. Receipts are owner-only and outside the workspace; replay is idempotent. Evidence is the operator's responsibility. Missing/unfinished/placeholder evidence is rejected. A discrepancy safety stop is not automatically cleared.
 
+| Interrupted state | Recovery |
+| --- | --- |
+| SQL committed before the witness was published | With the gateway and any coordinator stopped, run `codex-api reconcile --repair-witness --reviewed`. Repair requires a matching commit seal and leaves holds unchanged. If refused, investigate; never delete the ledger or witness. If a policy apply was pending, repeat the original reviewed apply after repair. |
+| Shared count started without a generation reservation | As coordinator owner, inspect `codex-api team reconcile --json` for `undispatched_operations`. Stop the coordinator and run `codex-api session resolve OPERATION_ID --reviewed`. A possible count charge remains. If spending controls are paused, review them before `codex-api controls resume --reviewed`. |
+| Legacy metered dispatch left usage unknown | Use the template and apply commands above. The metered receipt accepts only `confirm_unused` with verified evidence that the finished request used nothing. Without that proof, leave it unresolved; a timeout is not evidence. |
+
 ## Updates and removal
 
-This release refuses unreviewed code/runtime drift. Use the [reviewed update workflow](UPDATES.md); no background updater runs. Activation switches a complete code generation and fences its manifest. An interrupted activation requires recovery. Rollback stages old code with today's managed policy and preserves credentials, account binding, the whole ledger and witness. Never rerun setup with a new directory to get extra quota for the same organization.
+Use the [reviewed update workflow](UPDATES.md). No background updater runs. Recover an interrupted activation before starting another session. Never rerun setup with a new directory to get extra quota for the same organization.
 
 `codex-api reset` explicitly removes the recorded owned sandbox, preserving the project, keys and ledger. Recreate with `codex-api prepare`. A deliberate reset removes sandbox-only history unless a prior managed-rebuild backup exists. Normal extension/policy/update rebuilds automatically preserve selected API history and preferences; a failed capture stops replacement. Backups live privately outside the project and may contain sensitive conversation content.
 

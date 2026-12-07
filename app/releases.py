@@ -120,6 +120,15 @@ def _source_files(source):
     if tests.is_symlink() or not tests.is_dir(): fail('The candidate regression tests are missing.')
     selected += [str(p.relative_to(source)) for p in sorted(tests.glob('*.py')) if p.name=='__init__.py' or re.fullmatch(r'test_[A-Za-z0-9_]+\.py',p.name)]
     if not any(p.startswith('tests/test_') for p in selected): fail('The candidate has no regression suite.')
+    fixtures = {
+        'bench': ('__init__.py', '__main__.py'),
+        'demo': ('__init__.py', 'provider.py', 'render.py', 'run.py', 'scenario.py', 'demo.svg', 'receipt.schema.json'),
+        'evals': ('__init__.py', '__main__.py', 'lab.py', 'runner.py', 'cases.json'),
+    }
+    for directory, names in fixtures.items():
+        path = source/directory
+        if path.exists() or path.is_symlink():
+            selected.extend(directory+'/'+name for name in names)
     files = {}; total = 0
     for relative in selected:
         path = source/_relative(relative)

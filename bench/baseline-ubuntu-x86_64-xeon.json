@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "measured_at_utc": "2026-12-06T03:01:10.365419+00:00",
+  "machine": {
+    "os": "Linux",
+    "kernel": "6.8.0-1060-aws",
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "logical_cpus": 8,
+    "available_cpus": 8,
+    "python": "3.12.16",
+    "sqlite": "3.54.1",
+    "load_average_at_start": [
+      0.1787109375,
+      0.19970703125,
+      0.09375
+    ],
+    "temp_fs_block_bytes": 4096
+  },
+  "workload": {
+    "trials": 5,
+    "http_requests_per_side": 60,
+    "cycles_per_worker": 100,
+    "contention_workers": 4,
+    "warmup": 10,
+    "warmup_unit": "cycles per ledger trial; requests per HTTP side"
+  },
+  "limiters": {
+    "reserve_dispatch_settle_ms": "SQLite WAL commits and durable witness replacement on the VM filesystem, plus daily-pool scans as history grows.",
+    "ledger_cycles_per_second": "One ledger writer serializes transactions and witness updates; workers contend on the same mutex and share the filesystem.",
+    "direct_ms": "Synthetic response over a fresh loopback TCP connection with Python HTTP handling; no inference, TLS, or WAN.",
+    "gateway_ms": "The above plus a second loopback provider request for token count, policy and controls, request-control scheduling, and durable accounting.",
+    "gateway_added_ms": "Paired difference of gateway and direct percentiles for these local request paths; not a percentile of individual request differences."
+  },
+  "trials": [
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 6.076484,
+          "p95": 30.362484,
+          "p99": 38.880932
+        },
+        "cycles_per_second": 103.788303
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 5.026246,
+          "p95": 99.829048,
+          "p99": 212.33577
+        },
+        "cycles_per_second": 192.86448
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.511128,
+            "p95": 0.684659,
+            "p99": 1.597238
+          }
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 31.244602,
+            "p95": 85.91517,
+            "p99": 100.828054
+          }
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 4.374539,
+          "p95": 17.708684,
+          "p99": 31.874061
+        },
+        "cycles_per_second": 155.337511
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 8.786936,
+          "p95": 113.999076,
+          "p99": 232.174664
+        },
+        "cycles_per_second": 146.799017
+      },
+      "http": {
+        "order": [
+          "gateway",
+          "direct"
+        ],
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 28.875666,
+            "p95": 52.394717,
+            "p99": 59.053508
+          }
+        },
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.572025,
+            "p95": 0.8303,
+            "p99": 1.772432
+          }
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 5.024564,
+          "p95": 14.350269,
+          "p99": 22.731396
+        },
+        "cycles_per_second": 155.998539
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 4.881074,
+          "p95": 93.493342,
+          "p99": 309.230246
+        },
+        "cycles_per_second": 186.774638
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.558256,
+            "p95": 0.867903,
+            "p99": 0.981234
+          }
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 28.57948,
+            "p95": 81.689618,
+            "p99": 114.960341
+          }
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 3.938611,
+          "p95": 9.62468,
+          "p99": 17.852381
+        },
+        "cycles_per_second": 210.29485
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 5.703259,
+          "p95": 99.086567,
+          "p99": 219.429028
+        },
+        "cycles_per_second": 176.673857
+      },
+      "http": {
+        "order": [
+          "gateway",
+          "direct"
+        ],
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 25.433719,
+            "p95": 40.309614,
+            "p99": 65.865232
+          }
+        },
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.532981,
+            "p95": 1.438291,
+            "p99": 10.244072
+          }
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    },
+    {
+      "serial": {
+        "completed": 100,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 3.012365,
+          "p95": 9.506037,
+          "p99": 13.50619
+        },
+        "cycles_per_second": 252.327876
+      },
+      "contended": {
+        "completed": 400,
+        "errors": 0,
+        "error_types": [],
+        "work_verified": true,
+        "latency_ms": {
+          "p50": 8.293292,
+          "p95": 106.541979,
+          "p99": 343.16754
+        },
+        "cycles_per_second": 135.108065
+      },
+      "http": {
+        "order": [
+          "direct",
+          "gateway"
+        ],
+        "direct": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 0.480744,
+            "p95": 0.6356,
+            "p99": 1.008422
+          }
+        },
+        "gateway": {
+          "completed": 60,
+          "errors": 0,
+          "error_types": [],
+          "latency_ms": {
+            "p50": 29.633725,
+            "p95": 51.118096,
+            "p99": 100.464564
+          }
+        },
+        "provider_calls_with_warmup": {
+          "count": 70,
+          "generation": 140
+        },
+        "work_verified": true
+      }
+    }
+  ],
+  "errors": 0,
+  "invalid_trials": 0,
+  "summary": {
+    "reserve_dispatch_settle_ms": {
+      "p50": {
+        "median": 4.374539,
+        "min": 3.012365,
+        "max": 6.076484,
+        "stdev": 1.15145
+      },
+      "p95": {
+        "median": 14.350269,
+        "min": 9.506037,
+        "max": 30.362484,
+        "stdev": 8.576954
+      },
+      "p99": {
+        "median": 22.731396,
+        "min": 13.50619,
+        "max": 38.880932,
+        "stdev": 10.347353
+      }
+    },
+    "ledger_cycles_per_second": {
+      "serial": {
+        "median": 155.998539,
+        "min": 103.788303,
+        "max": 252.327876,
+        "stdev": 57.102085
+      },
+      "contended": {
+        "median": 176.673857,
+        "min": 135.108065,
+        "max": 192.86448,
+        "stdev": 25.380566
+      }
+    },
+    "direct_ms": {
+      "p50": {
+        "median": 0.532981,
+        "min": 0.480744,
+        "max": 0.572025,
+        "stdev": 0.036573
+      },
+      "p95": {
+        "median": 0.8303,
+        "min": 0.6356,
+        "max": 1.438291,
+        "stdev": 0.320761
+      },
+      "p99": {
+        "median": 1.597238,
+        "min": 0.981234,
+        "max": 10.244072,
+        "stdev": 3.997506
+      }
+    },
+    "gateway_ms": {
+      "p50": {
+        "median": 28.875666,
+        "min": 25.433719,
+        "max": 31.244602,
+        "stdev": 2.124061
+      },
+      "p95": {
+        "median": 52.394717,
+        "min": 40.309614,
+        "max": 85.91517,
+        "stdev": 20.250674
+      },
+      "p99": {
+        "median": 100.464564,
+        "min": 59.053508,
+        "max": 114.960341,
+        "stdev": 24.363688
+      }
+    },
+    "gateway_added_ms": {
+      "p50": {
+        "median": 28.303641,
+        "min": 24.900738,
+        "max": 30.733474,
+        "stdev": 2.136117
+      },
+      "p95": {
+        "median": 51.564417,
+        "min": 38.871323,
+        "max": 85.230511,
+        "stdev": 20.424054
+      },
+      "p99": {
+        "median": 99.230816,
+        "min": 55.62116,
+        "max": 113.979107,
+        "stdev": 26.845275
+      }
+    }
+  }
+}

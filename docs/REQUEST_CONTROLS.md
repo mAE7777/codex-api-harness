@@ -4,9 +4,9 @@ Daily startup and `codex-api usage` are unchanged. Reports, output tools and off
 
 ## Understand usage
 
-Run `codex-api report`, or `!codex-api report` inside Codex. Add `--json` for structured data. The report separates confirmed tokens, current reservations, prior uncertain holds, UTC overlap, the starting baseline and the safety margin. Shared reports show member usage and the project/organization constraints on the remaining balance; another member's request records are not returned.
+Run `codex-api report`, or `!codex-api report` inside Codex. Add `--json` for structured data. Shared reports exclude other members' request records.
 
-Recent records contain requested model/tier, complete input count, terminal input/output/cache/reasoning counters when available, request phase, run ID and sanitized correlation identifiers. Reasoning is part of output, not an extra charge. Missing historical or optional counters are unavailable, never invented zeroes. Reported model/tier fields describe provider metadata, not proof of backend execution. Repeated tool fingerprints are a review hint, not a finding that the task has failed.
+Reasoning is part of output, not an extra charge. Missing counters do not mean zero. Provider model and tier fields do not prove backend execution. Repeated tool fingerprints are a review hint, not a finding that the task has failed.
 
 Observations use additive tables in the existing witnessed ledger. They store no prompt, tool arguments, tool output, raw provider errors or credentials. Reporting is read-only and does not repair state. Currency reports use integer micro-USD: 1,000,000 micro-USD is one dollar. They describe reviewed upper-bound accounting, not the provider's final invoice.
 

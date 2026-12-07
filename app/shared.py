@@ -504,8 +504,15 @@ class Team:
                     'evidence':{'kind':'operator_verified_provider_usage','reference':'REPLACE_WITH_VERIFIED_EVIDENCE_REFERENCE','request_finished':False}}
                 path=directory/('review-'+plan['resolution_id']+'.json');atomic_json(path,plan)
                 return {'review_file':str(path),'instruction':'Fill confirmed completed usage and evidence locally. Stop the coordinator before applying. Never put prompts or credentials in evidence.'}
-            return {'read_only':True,'safety_stop':(self.ledger.root/'safety-stop.json').exists(),
-                'requests':[dict(zip(('request_id','member_id','project_id','scope','period','reserved_tokens','phase'),row)) for row in rows]}
+            from runtime_controls import undispatched_observations
+            operations=[{'operation_id':identity,'member_id':namespace.removeprefix('member:'),
+                         'phase':phase,'count_may_have_been_sent':bool(counted)}
+                        for identity,namespace,phase,counted in undispatched_observations(self.ledger)]
+            result={'read_only':True,'safety_stop':(self.ledger.root/'safety-stop.json').exists(),
+                'requests':[dict(zip(('request_id','member_id','project_id','scope','period','reserved_tokens','phase'),row)) for row in rows],
+                'undispatched_operations':operations}
+            if operations:result['instruction']='Stop the coordinator, then use codex-api session resolve OPERATION_ID --reviewed for each reviewed operation.'
+            return result
 
 
 class MemberLedger:

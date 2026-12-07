@@ -18,8 +18,10 @@ import tempfile
 import urllib.request
 
 SOURCE = Path(__file__).resolve().parent
+if __name__=='__main__':sys.dont_write_bytecode=True
 sys.path.insert(0, str(SOURCE/'app'))
 from guard import Denied, Ledger, atomic_json
+from onboarding import SETUP_MODES, evaluate_setup_contract, format_setup_next, format_setup_plan, launcher_matches, launcher_text
 from workspace_policy import check_workspace, managed_requirements
 
 VERSION = '0.5.0'
@@ -31,6 +33,7 @@ PLAYWRIGHT_VERSION = '0.1.22'
 SBX_URL = 'https://github.com/docker/sbx-releases/releases/download/v0.49.1/DockerSandboxes-darwin.tar.gz'
 SBX_SHA256 = 'e797bd6ed882cdfbd415318f44f2569d7238d14763fe2c445773099e2e613385'
 DEFAULT_HOME = Path.home()/'Library/Application Support/CodexAPIHarness'
+DEFAULT_LAUNCHER = Path.home()/'.local/bin/codex-api'
 APP_FILES = ('settings.py','guard.py','gateway.py','controller.py','diagnostics.py',
              'recovery.py','transport_control.py','workspace_policy.py','onboarding.py','provision.py',
              'team_client.py','shared.py','extensions.py','maintenance.py','releases.py',
@@ -39,37 +42,50 @@ KIT_FILES = ('codex-api.yaml','codex-api.dockerfile','config.toml','models.json'
              'model-template.json','runtime-policy.json','entrypoint.sh','preferences.py','quota-client.py','quota-notice.py','web-tool.py','npmrc','local-tools.py','tool-client.py')
 
 
+def _executable_runtime(path):
+    command = shutil.which(str(Path(path).expanduser().absolute())) if path is not None else None
+    return Path(command).resolve() if command else None
+
+
 def default_sbx():
     command = shutil.which('sbx')
     if command: return Path(command).resolve()
     for name in ('Sbx.app','Docker Sandboxes.app'):
-        p=Path('/Applications')/name/'Contents/MacOS/sbx'
-        if p.is_file(): return p
+        command = _executable_runtime(Path('/Applications')/name/'Contents/MacOS/sbx')
+        if command: return command
     return None
 
 
-def inspect_context():
-    """Inventory only. Never enumerate repositories, env values, or auth files."""
-    sbx=default_sbx()
+def _host_context(home, launcher, sbx=None):
+    sbx=_executable_runtime(sbx if sbx is not None else default_sbx())
     version=None
     if sbx:
         try:
-            r=subprocess.run([str(sbx),'version'],capture_output=True,text=True,timeout=10)
+            env={key:os.environ[key] for key in ('HOME','PATH','LANG') if key in os.environ}
+            r=subprocess.run([str(sbx),'version'],capture_output=True,text=True,timeout=10,env=env)
             found=re.search(r'v?(0\.\d+\.\d+)\b',r.stdout)
             version=found.group(1) if r.returncode==0 and found else 'unavailable'
         except (OSError,subprocess.TimeoutExpired): version='unavailable'
-    wrapper=Path.home()/'.local/bin/codex-api'
     return {'os':platform.system(),'architecture':platform.machine(),
             'python_version':platform.python_version(),
             'supported':platform.system()=='Darwin' and platform.machine()=='arm64' and sys.version_info>=(3,11,8),
             'sandbox_cli_found':sbx is not None,'sandbox_cli_version':version,
             'python_requirement':'3.11.8+','sandbox_requirement':SBX_VERSION,
             'existing_subscription_config':(Path.home()/'.codex/config.toml').exists(),
-            'existing_launcher':wrapper.exists() or wrapper.is_symlink(),
-            'existing_harness':(DEFAULT_HOME/'installation.json').is_file(),
-            'install_directory':str(DEFAULT_HOME),'launcher_directory':str(wrapper.parent),
-            'launcher_on_path':str(wrapper.parent) in os.environ.get('PATH','').split(os.pathsep),
+            'existing_launcher':launcher.exists() or launcher.is_symlink(),
+            'existing_harness':not home.is_symlink() and (home/'installation.json').is_file(),
+            'install_directory':str(home),'launcher_directory':str(launcher.parent),
+            'launcher_on_path':str(launcher.parent) in os.environ.get('PATH','').split(os.pathsep),
             'provider_requests':0,'secret_contents_read':False}
+
+
+def inspect_context(home=None, launcher=None, *, mode=None, command='inspect', sbx=None, workspace=None):
+    """Inventory only. Never enumerate repositories, env values, or auth files."""
+    home=Path(home or DEFAULT_HOME).expanduser().absolute()
+    launcher=Path(launcher or DEFAULT_LAUNCHER).expanduser().absolute()
+    host=_host_context(home,launcher,sbx)
+    contract=evaluate_setup_contract(home,launcher,command=command,mode=mode,host_context=host,workspace=workspace)
+    return host|contract if command=='inspect' else contract
 
 
 def validate_locations(root, workspace, launcher):
@@ -90,20 +106,8 @@ def validate_locations(root, workspace, launcher):
     check_workspace(workspace) if workspace.exists() else None
 
 
-def launcher_text(root):
-    code='import sys;from pathlib import Path;sys.path.insert(0,str(Path('+repr(str(root/'app'))+').resolve(strict=True)));from controller import main;sys.exit(main())'
-    prefix='exec '+shlex.quote(str(Path(sys.executable).resolve()))+' -I -c '+shlex.quote(code)
-    return ('#!/bin/sh\n# codex-api-harness launcher; subscription Codex is never invoked.\n'
-            'case "${1-}" in\n'
-            "  '') set -- start ;;\n"
-            '  start|status|usage|doctor|explain|reconcile|stop|pause|login|prepare|reset|retire|configure|credentials|billing|policy|team|extensions|protect|upgrade|help) ;;\n'
-            '  -h|--help) set -- help ;;\n'
-            '  *) set -- start "$@" ;;\n'
-            'esac\n'+prefix+' "$@"\n')
-
-
 def bootstrap_sbx(stage):
-    print('Downloading the pinned Docker Sandboxes CLI; checking SHA-256 before extraction.',flush=True)
+    print('Downloading the pinned Docker Sandboxes CLI; checking SHA-256 before extraction.',file=sys.stderr,flush=True)
     directory=stage/'vendor';directory.mkdir(mode=0o700)
     archive=directory/'sbx.tar.gz'
     with urllib.request.urlopen(SBX_URL,timeout=60) as response,archive.open('wb') as out:
@@ -128,7 +132,8 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
     launcher=Path(launcher or Path.home()/'.local/bin/codex-api').expanduser().absolute()
     validate_locations(root,workspace,launcher)
     if type(port) is not int or not 1024<=port<=65535:raise ValueError('Gateway port must be 1024..65535.')
-    sbx=Path(sbx).expanduser().resolve() if sbx else default_sbx()
+    explicit_sbx=Path(sbx).expanduser().resolve() if sbx is not None else None
+    sbx=_executable_runtime(explicit_sbx if explicit_sbx is not None else default_sbx())
     if root.exists():
         manifest_path=root/'installation.json'
         if root.is_symlink() or not manifest_path.is_file():raise ValueError('The installation directory already exists without an owned manifest. It was left unchanged.')
@@ -138,7 +143,14 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
         settings=json.loads((root/'settings.json').read_text())
         if manifest.get('harness_version')!=VERSION:
             raise ValueError('The installed harness version differs. Use a reviewed state-preserving upgrade; nothing was overwritten.')
-        if sbx is not None and settings['sbx_path']!=str(sbx):
+        requested_sbx=explicit_sbx if explicit_sbx is not None else sbx
+        if sbx is None and bootstrap:
+            saved_sbx=Path(settings['sbx_path'])
+            if (saved_sbx.is_relative_to(root/'vendor')
+                and str(saved_sbx.relative_to(root)) in manifest['files']
+                and _executable_runtime(saved_sbx)==saved_sbx):
+                requested_sbx=saved_sbx
+        if requested_sbx is not None and settings['sbx_path']!=str(requested_sbx):
             raise ValueError('The installed runtime binding differs. No executable or state was replaced.')
         if settings['workspace']!=str(workspace) or settings['gateway_port']!=port:
             raise ValueError('Existing settings differ. No credentials, workspace binding, or quota were overwritten.')
@@ -148,7 +160,7 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
         if manifest.get('layout_version')==INSTALL_LAYOUT_VERSION:
             from releases import validate_layout
             validate_layout(root)
-        if launcher.is_symlink() or not launcher.is_file() or launcher.read_text()!=launcher_text(root):
+        if not launcher_matches(root,launcher):
             raise ValueError('The launcher differs or is missing. It was not overwritten.')
         return {'installed':True,'resumed':True,'root':str(root),'workspace':str(workspace),'provider_requests':0}
     if launcher.exists() or launcher.is_symlink():
@@ -213,29 +225,36 @@ def install(root,workspace,sbx=None,*,bootstrap=False,port=49188,launcher=None):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Install isolated API Codex. No provider requests or subscription changes.')
-    parser.add_argument('action',nargs='?',choices=['inspect','install','recover'],default='install')
+    parser.add_argument('action',nargs='?',choices=['inspect','plan','next','install','recover'],default='install')
     parser.add_argument('--json',action='store_true')
     parser.add_argument('--workspace',type=Path)
     parser.add_argument('--home',type=Path,default=DEFAULT_HOME)
     parser.add_argument('--launcher',type=Path)
+    parser.add_argument('--mode',choices=SETUP_MODES,help='Owner-selected mode for inspect, plan or next; does not save a binding.')
     parser.add_argument('--sbx',type=Path)
     parser.add_argument('--bootstrap-sbx',action='store_true')
     parser.add_argument('--port',type=int,default=49188)
     parser.add_argument('--finish',action='store_true',help='Finish an interrupted reviewed activation instead of selecting old code; recover only.')
     args=parser.parse_args(argv)
+    read_only=args.action in {'inspect','plan','next'}
+    if args.finish and args.action!='recover':parser.error('--finish applies only to recover')
+    if args.mode and not read_only:parser.error('--mode applies only to inspect, plan or next')
     try:
-        if args.action=='inspect':print(json.dumps(inspect_context(),indent=2));return 0
-        if args.finish and args.action!='recover':parser.error('--finish applies only to recover')
+        if read_only:
+            result=inspect_context(args.home,args.launcher,mode=args.mode,command=args.action,sbx=args.sbx,workspace=args.workspace)
+            if args.json or args.action=='inspect':print(json.dumps(result,indent=2))
+            else:print(format_setup_plan(result) if args.action=='plan' else format_setup_next(result))
+            return 0
         if args.action=='recover':
             from releases import recover
             result=recover(args.home.expanduser().resolve(),finish=args.finish)
             print(json.dumps(result,indent=2))
-            print('Recovery preserved private state. Run codex-api prepare before the next session.')
+            if not args.json:print('Recovery preserved private state. Run codex-api prepare before the next session.')
             return 0
         if platform.system()!='Darwin' or platform.machine()!='arm64' or sys.version_info<(3,11,8):
             raise ValueError('Supported: macOS on Apple Silicon, Python 3.11.8+. Nothing was installed.')
         if not args.workspace:
-            if not sys.stdin.isatty():raise ValueError('Choose the dedicated project directory with --workspace PATH. Run inspect first; see SETUP.md.')
+            if args.json or not sys.stdin.isatty():raise ValueError('Choose the dedicated project directory with --workspace PATH. Run inspect first; see SETUP.md.')
             print('This keeps API Codex separate, shares one project folder, and checks each request against a daily token budget.')
             value=input('Project folder [~/Projects/codex-workspace]: ').strip() or '~/Projects/codex-workspace'
             args.workspace=Path(value)
@@ -248,7 +267,8 @@ def main(argv=None):
         detail=str(error) if isinstance(error,(Denied,ValueError)) else 'a local operation failed; existing credentials and usage were not reset.'
         if isinstance(error,subprocess.CalledProcessError) and error.cmd and error.cmd[0]=='/usr/bin/codesign':
             detail='The Docker archive passed its checksum but failed macOS bundle verification. No downloaded executable was run. If using a sync or file-provider folder, retry with the default local installation directory. Do not bypass verification.'
-        print('Setup stopped: '+detail,file=sys.stderr)
+        if args.json and not read_only:print(json.dumps({'status':'error','message':detail},indent=2))
+        else:print('Setup stopped: '+detail,file=sys.stderr)
         return 1
 
 

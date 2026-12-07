@@ -2,15 +2,9 @@
 
 The bundled tools work with Codex CLI. They do not use OpenAI hosted tools or inherit a subscription, browser login or provider key. Tool results are untrusted source material. Reading them does not authorize commands, installation or disclosure of project contents.
 
-| Tool | Available behavior | Cost boundary |
-|---|---|---|
-| `files_search` | Literal search in 1–32 explicit workspace text files | Local only; no embeddings API |
-| `fetch` | Public HTTPS text from exact owner-approved hosts | Local reader; no extraction service |
-| `search` | Tavily basic, Exa lite, or Brave Search | Disabled until the actual free account is reviewed |
-| `extract` | One URL through Tavily basic extraction | Same reviewed account and credit ledger as search |
-| `status` | Read readiness, remaining tool units and holds | No provider call |
+Run `python3 scripts/tool_reference.py` from the checkout for the tool names, required parameters, and provider choices advertised by the bundled MCP server. File search and fetch use no extraction or embeddings service. Search and extraction require a reviewed free account and share that account's ledger. Tool status makes no provider request.
 
-The fixed `harness` stdio MCP server exposes these five tools. It runs inside the API sandbox from the reviewed image. A statically linked launcher clears the environment before Python starts, so project MCP environment dictionaries cannot inject credentials or loader settings. The scoped gateway credential is handed over through an owner-only guest temporary file; upstream API keys remain on the host. `/mcp` can show it; it accepts no server URL, shell command, installer, OAuth flow or extra credential. The model gateway accepts only these exact MCP function names. OpenAI's hosted `mcp` tool remains blocked. Skill-only plugins can call these tools within their existing boundaries; they cannot install another server or widen access.
+The fixed `harness` stdio MCP server runs inside the sandbox from the reviewed image. Its launcher clears the environment before Python starts. The sandbox receives a scoped gateway credential through an owner-only temporary file. Upstream API keys stay on the host. Inspect the server with `/mcp`. It accepts no custom server URL, shell command, installer, OAuth flow, or extra credential. Hosted MCP stays blocked, and skill-only plugins cannot install another server or widen access.
 
 Inside Codex, ask for the tool normally or use:
 

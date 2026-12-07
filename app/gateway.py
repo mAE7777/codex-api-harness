@@ -1,5 +1,6 @@
 """Local-only broker. Upstream origins and routes are constants, never client input."""
 from __future__ import annotations
+import contextlib
 import datetime as dt
 from email.utils import format_datetime, parsedate_to_datetime
 import hashlib
@@ -13,6 +14,7 @@ import re
 import select
 from pathlib import Path
 import socket
+from socketserver import TCPServer
 import ssl
 import signal
 import threading
@@ -252,7 +254,8 @@ class Broker:
         self.ledger.overlap_seconds=p['defaults']['request_deadline_seconds']+15
         with RequestControl(cancelled, lambda:(self.root/'paused').exists() or (self.root/'policy-pending.json').exists(),total=p['defaults']['request_deadline_seconds']) as control:
             try:
-                result = self._openai(payload, send_headers, send_chunk, control, operation, operation_id, operation_namespace)
+                with contextlib.ExitStack() as operation['pending']:
+                    result = self._openai(payload, send_headers, send_chunk, control, operation, operation_id, operation_namespace)
                 if operation.get('id'): self.ledger.mark_operation(operation['id'], 'completed')
                 return result
             except Exception as error:
@@ -268,7 +271,10 @@ class Broker:
                 raise error
 
     def _openai(self, payload, send_headers, send_chunk, control, operation, operation_id, operation_namespace):
+        # Ledger steps between provider calls share one commit; it lands before each call.
+        batch=self.ledger.batch if isinstance(self.ledger,Ledger) else contextlib.nullcontext
         def request(path, body, headers, phase, timeout):
+            operation['pending'].close()
             def call():
                 if self.transport is upstream:
                     return self.transport('api.openai.com', path, body, headers, control=control, phase=phase)
@@ -285,6 +291,7 @@ class Broker:
         if receipt.get('billing_policy')!='metered' and p['defaults']['service_tier']!='default':
             raise Denied('Free-only mode does not establish complimentary eligibility for this service tier. No request was sent.',code='free_eligibility_unconfirmed')
         utc_admission(self.clock())
+        operation['pending'].enter_context(batch())
         operation['id'] = self.ledger.begin_operation(normalized, operation_id, namespace=operation_namespace)
         runtime=operation['runtime']
         runtime.start(operation['id'],normalized,operation['run_id'])
@@ -310,6 +317,7 @@ class Broker:
                 if response.status==200:verify_provider_clock(response,self.clock())
                 count=control.call(lambda:read_json(response).get('input_tokens'),'input_count',30)
             finally: conn.close()
+            operation['pending'].enter_context(batch())
             if type(count) is not int or count<0: raise Denied('Exact input token counting failed. No model request was sent.',code='input_count_unavailable')
             control.check()
             if count+normalized['max_output_tokens']>p['models'][normalized['model']]['context_window']:raise Denied('The counted input plus output reservation exceeds the approved model context window. Start a new conversation or compact it; no model request was sent.',code='context_length_exceeded')
@@ -330,6 +338,7 @@ class Broker:
                 if response.status==200:verify_provider_clock(response,self.clock())
                 count = control.call(lambda:read_json(response).get('input_tokens'), 'input_count', 30)
             finally: conn.close()
+            operation['pending'].enter_context(batch())
             if type(count) is not int or count < 0: raise Denied("Exact input count is unavailable")
             runtime.reserve(operation['id'],count,normalized['max_output_tokens'])
             now = self.ledger.check_clock()
@@ -365,14 +374,16 @@ class Broker:
                 raise Denied('Conflicting terminal usage records were received. The full reservation is retained and further model requests are stopped until reconciliation.', code='terminal_usage_conflict', status=502)
             if terminal is None:
                 if settle:
-                    self.ledger.settle(request_id, actual)
-                    runtime.settle(operation['id'],candidate,terminal_response)
+                    with batch():
+                        self.ledger.settle(request_id, actual)
+                        runtime.settle(operation['id'],candidate,terminal_response)
                 terminal = candidate
         try:
             provider_request_id = response.getheader('x-request-id', '')
             if isinstance(provider_request_id, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', provider_request_id):
-                self.ledger.mark_operation(operation['id'], 'dispatched', provider_request_id=provider_request_id)
-                with runtime.ledger.transaction():runtime.ledger.db.execute('UPDATE runtime_requests SET provider_request_id=? WHERE id=?',(provider_request_id,operation['id']))
+                with batch():
+                    self.ledger.mark_operation(operation['id'], 'dispatched', provider_request_id=provider_request_id)
+                    with runtime.ledger.transaction():runtime.ledger.db.execute('UPDATE runtime_requests SET provider_request_id=? WHERE id=?',(provider_request_id,operation['id']))
             if response.status != 200:
                 error=control.call(lambda:provider_error(response), 'response_error', 30)
                 if 400<=response.status<500: self.ledger.reject(request_id)
@@ -426,8 +437,9 @@ class Broker:
                 if event_lines:
                     raise Denied('The stream ended inside an unfinished event. The full reservation is retained and no terminal success was forwarded.',code='terminal_usage_missing',status=502)
                 if terminal is not None:
-                    self.ledger.settle(request_id,terminal_tokens(terminal))
-                    runtime.settle(operation['id'],terminal,terminal_response)
+                    with batch():
+                        self.ledger.settle(request_id,terminal_tokens(terminal))
+                        runtime.settle(operation['id'],terminal,terminal_response)
                     for chunk in terminal_chunks:
                         try:send_chunk(chunk)
                         except (BrokenPipeError,ConnectionResetError):break
@@ -472,6 +484,13 @@ class Broker:
     def search(self, payload, extract=False):
         from harness_tools import search
         return search(self,payload,extract=extract)
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer.server_bind does a reverse lookup even for numeric loopback.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make_server(root, ledger, port=PORT, transport=upstream):
@@ -601,7 +620,7 @@ def make_server(root, ledger, port=PORT, transport=upstream):
 
         def do_CONNECT(self): self.reply(403, {"error": {"message": "Proxying is disabled"}})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = LoopbackHTTPServer(("127.0.0.1", port), Handler)
     port = server.server_port
     server.daemon_threads = False
     server.broker = broker

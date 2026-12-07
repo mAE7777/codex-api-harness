@@ -13,10 +13,14 @@ from guard import Denied, atomic_json
 
 
 @contextlib.contextmanager
-def stopped(root):
+def stopped(root, *, create_lock=True):
     root=Path(root)
     if (root/'upgrade-pending.json').exists():raise Denied('Complete codex-api upgrade recover before changing credentials or filesystem policy.',code='upgrade_recovery_required')
-    with (root/'session.lock').open('a+b') as lease:
+    try:lease=(root/'session.lock').open('a+b' if create_lock else 'rb')
+    except FileNotFoundError:
+        if create_lock:raise
+        raise Denied('No session lock exists. Preview did not create one.',code='checkpoint_review_required') from None
+    with lease:
         try:fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Denied('Exit the API session before changing this setting. The running session was left unchanged.')
         if (root/'gateway-process.json').exists():raise Denied('Stop the API gateway before changing this setting.')
